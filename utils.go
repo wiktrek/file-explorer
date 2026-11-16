@@ -1,87 +1,44 @@
 package main
 
 import (
-	"fmt"
-	"log"
-	"os"
 	"path/filepath"
 	"strings"
 )
 
-func remove_at_index(str string, i int) string {
-	if i == 0 {
-		return str
+func filterFiles(files []File, search string) []File {
+	search = strings.ToLower(search)
+	var filtered []File
+	for _, f := range files {
+		if strings.Contains(strings.ToLower(f.path), search) {
+			filtered = append(filtered, f)
+		}
 	}
-	if i == len(str) {
-		return str[:i-1]
-	}
-	return str[:i-1] + str[(i):]
-}
-func add_to_string(str string, c byte, i int) string {
-	if i == len(str) {
-		return fmt.Sprintf("%s%c", str, c)
-	}
-	return fmt.Sprintf("%s%c%s", str[:i], c, str[i:])
-}
-func fillWithSpaces(str string, i int) string {
-	if len(str) >= i {
-		return str
-	}
-	for range i - len(str) {
-		str += " "
-	}
-	return str
+	return filtered
 }
 
-func readFile(dir string) string {
-	data, err := os.ReadFile(dir)
-	if err != nil {
-		log.Fatalf("failed to read file: %s", err)
-	}
-	return string(data)
-}
-func showBinds(on bool) string {
-	s := ""
-	if on {
-		for k := range keybinds {
-			s += "\nPress " + keybinds[k].keybind + " to " + keybinds[k].description
-		}
-	}
-	return s
-}
-func search_filter(files []File, search string) []File {
-	var filtered_files []File
-	for i := range files {
-		if strings.Contains(files[i].path, search) {
-			filtered_files = append(filtered_files, files[i])
-		}
-	}
-	return filtered_files
-}
-func getIcon(file string) string {
-	r, err := IsDirectory(file)
-	if err != nil {
-		fmt.Println(err)
-	}
-	file_name := filepath.Base(file)
-	if r {
-		if folders[file_name] != "" {
-			return folders[file_name]
+func getIcon(name string, isDir bool) string {
+	if isDir {
+		if folders[name] != "" {
+			return folders[name]
 		}
 		return "\uf07b"
-	} else {
-		file_split_by_dot := strings.Split(file_name, ".")
-		extension := file_split_by_dot[len(file_split_by_dot)-1]
-		if icons[extension] != "" {
-			return icons[extension]
-		} else {
-			if aliases[extension] != "" {
-				return icons[aliases[extension]]
-			} else {
-				return "-"
-			}
-		}
 	}
+	lower := strings.ToLower(name)
+	// whole names first (go.mod, package.json, makefile...)
+	if icons[lower] != "" {
+		return icons[lower]
+	}
+	if aliases[lower] != "" {
+		return icons[aliases[lower]]
+	}
+	extension := strings.TrimPrefix(filepath.Ext(lower), ".")
+	if icons[extension] != "" {
+		return icons[extension]
+	}
+	if aliases[extension] != "" {
+		return icons[aliases[extension]]
+	}
+	return icons["file"]
 }
 
 // File and folder icons from: https://github.com/acarl005/ls-go
@@ -244,7 +201,6 @@ var aliases = map[string]string{
 	"pickle":           "binary",
 	"pkl":              "binary",
 	"tfrecord":         "binary",
-	"conf":             "cfg",
 	"config":           "cfg",
 	"cljc":             "clj",
 	"cljs":             "clj",
@@ -402,10 +358,10 @@ var aliases = map[string]string{
 	"zsh":              "shell",
 	"zsh-theme":        "shell",
 	"zshrc":            "shell",
-	"plpgsql":          "sql",
-	"plsql":            "sql",
-	"psql":             "sql",
-	"tsql":             "sql",
+	"plpgsql":          "db",
+	"plsql":            "db",
+	"psql":             "db",
+	"tsql":             "db",
 	"sl3":              "sqlite",
 	"sqlite3":          "sqlite",
 	"stylus":           "styl",
@@ -433,7 +389,6 @@ var aliases = map[string]string{
 	"xul":              "xml",
 	"yaml":             "yml",
 	"7z":               "zip",
-	"Z":                "zip",
 	"bz2":              "zip",
 	"gz":               "zip",
 	"lzma":             "zip",

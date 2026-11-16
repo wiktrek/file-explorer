@@ -1,74 +1,138 @@
 package main
 
-type Keybind = struct {
-	keybind     string
-	description string
-}
-type File = struct {
-	fileType string
-	path     string
-}
+import (
+	"context"
+	"time"
 
-var keybinds = []Keybind{
-	{
-		keybind:     "ctrl+q/q",
-		description: "quit",
-	},
-	{
-		keybind:     "o",
-		description: "open file",
-	},
-	{
-		keybind:     "d/delete",
-		description: "delete file",
-	},
-	{
-		keybind:     "f2",
-		description: "rename file",
-	},
-	{
-		keybind:     "ctrl+x/m",
-		description: "move file",
-	},
-	{
-		keybind:     "ctrl+c",
-		description: "copy file",
-	},
-	{
-		keybind:     "ctrl+v",
-		description: "paste file",
-	},
-	{
-		keybind:     "ctrl+n",
-		description: "new file",
-	},
-}
-
-type ViewState string
-
-const (
-	Default       ViewState = "default"
-	ConfirmDelete ViewState = "confirm"
-	Rename        ViewState = "rename"
-	Move          ViewState = "move"
-	Copy          ViewState = "copy"
-	New           ViewState = "New"
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
 )
 
-type model struct {
-	files        []File
-	cursor       int
-	selected     map[int]struct{}
-	currentDir   string
-	secondCursor int
-	tempString   string
-	search       string
-	searching    bool
-	config       Config
-	viewState    ViewState
-	viewCount    int
-	height       int
-	width        int
+type keybind struct {
+	keys        string
+	description string
 }
 
-var config = getConfig("config.json")
+type File struct {
+	icon string
+	// path is relative to model.currentDir (recursive search results can be nested)
+	path   string
+	isDir  bool
+	isLink bool
+	// size and modTime are only filled in when sorting by them
+	size    int64
+	modTime time.Time
+}
+
+var keybinds = []keybind{
+	{keys: "q", description: "quit"},
+	{keys: "enter", description: "open"},
+	{keys: "esc", description: "back"},
+	{keys: "e", description: "edit here"},
+	{keys: "o", description: "$EDITOR"},
+	{keys: "O", description: "open with app"},
+	{keys: "/", description: "search"},
+	{keys: "ctrl+f", description: "search subfolders"},
+	{keys: "space", description: "mark"},
+	{keys: "n", description: "new (end with / for folder)"},
+	{keys: "f2/r", description: "rename"},
+	{keys: "d", description: "trash"},
+	{keys: "D", description: "delete forever"},
+	{keys: "ctrl+c/y", description: "copy"},
+	{keys: "ctrl+x/m", description: "cut"},
+	{keys: "ctrl+v/p", description: "paste"},
+	{keys: "c", description: "copy path"},
+	{keys: "s/S", description: "sort/reverse"},
+	{keys: ".", description: "hidden files"},
+}
+
+type viewState string
+
+const (
+	viewDefault       viewState = "default"
+	viewConfirmDelete viewState = "confirm"
+	viewRename        viewState = "rename"
+	viewNew           viewState = "new"
+	viewEditor        viewState = "editor"
+)
+
+type sortMode int
+
+const (
+	sortName sortMode = iota
+	sortSize
+	sortModified
+)
+
+func (s sortMode) String() string {
+	return [...]string{"name", "size", "modified"}[s]
+}
+
+type listOptions struct {
+	showHidden bool
+	sortBy     sortMode
+	reverse    bool
+}
+
+type Clipboard struct {
+	// absolute paths
+	paths []string
+	cut   bool
+}
+
+type model struct {
+	files      []File
+	cursor     int
+	offset     int
+	currentDir string
+	config     Config
+	sortBy     sortMode
+	reverse    bool
+	viewState  viewState
+
+	// input is shared by search, rename and new
+	input     textinput.Model
+	search    string
+	searching bool
+	recursive bool
+	// searchID lets us drop results of searches that are already outdated
+	searchID     int
+	cancelSearch context.CancelFunc
+
+	// marks holds the absolute paths of marked files
+	marks     map[string]bool
+	clipboard Clipboard
+
+	// deleteTargets are the absolute paths the delete dialog asks about
+	deleteTargets   []string
+	deletePermanent bool
+	// confirmYes is the selected button in the delete dialog
+	confirmYes bool
+
+	// op is the running copy/move/delete, nil when idle
+	op *operation
+	// quitArmed is set after the first q while an operation is running
+	quitArmed bool
+
+	previews       map[string]*preview
+	previewGen     int
+	previewLoading string
+
+	editor       textarea.Model
+	editorPath   string
+	editorFormat editorFile
+	editorDirty  bool
+	// editorQuit is set after the first esc with unsaved changes
+	editorQuit bool
+	// editorOverwrite is set after a save was refused because the file changed on disk
+	editorOverwrite bool
+
+	status    string
+	statusErr bool
+	height    int
+	width     int
+}
+
+func (m model) listOptions() listOptions {
+	return listOptions{showHidden: m.config.showHidden, sortBy: m.sortBy, reverse: m.reverse}
+}
