@@ -25,6 +25,8 @@ type preview struct {
 	// files
 	text   string
 	isText bool
+	// highlighted holds colored lines when the file's language is known
+	highlighted []string
 }
 
 type previewMsg struct {
@@ -46,6 +48,9 @@ func loadPreview(path string, opts listOptions) *preview {
 		p.files, p.err = loadFiles(path, opts)
 	} else {
 		p.text, p.isText, _, p.err = readText(path, maxPreviewBytes)
+		if p.err == nil && p.isText {
+			p.highlighted, _ = highlight(path, p.text)
+		}
 	}
 	return p
 }
@@ -133,6 +138,13 @@ func previewView(m model, width, height int) string {
 		lines = append(lines, dimStyle.Render("binary file"))
 	case p.text == "":
 		lines = append(lines, dimStyle.Render("empty file"))
+	case p.highlighted != nil:
+		for _, line := range p.highlighted {
+			lines = append(lines, ansi.Truncate(line, width, "…"))
+			if len(lines) > height {
+				break
+			}
+		}
 	default:
 		for _, line := range strings.Split(p.text, "\n") {
 			lines = append(lines, ansi.Truncate(sanitizeLine(line), width, "…"))

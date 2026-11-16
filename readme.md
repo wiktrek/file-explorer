@@ -25,7 +25,7 @@
 - copying files
 - searching files
 - searching multiple folders (`ctrl+f`, or `tab` while searching)
-- previewing text files
+- previewing text files (with syntax highlighting)
 - previewing folders
 - hidden files toggle
 # Installation
