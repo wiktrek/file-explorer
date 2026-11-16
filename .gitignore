@@ -1,4 +1,5 @@
 coverage.txt
 dist/
 config.json
-go.mod
+file_explorer
+tfe

@@ -1,5 +1,6 @@
 {
-    "DefaultPath":  "/home/",
-    "HidePath": true,
-    "Keybinds": true
+    "DefaultPath": "/home/",
+    "HidePath": false,
+    "Keybinds": true,
+    "ShowHidden": true
 }
