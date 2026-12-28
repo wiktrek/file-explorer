@@ -8,17 +8,89 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/wiktrek/file-explorer/internal/update"
 )
+
+const usage = `TFE — Terminal File Explorer
+
+Usage: tfe [options] [directory]
+       tfe <command>
+
+Commands:
+  open [directory]   Browse a folder
+  restore            Resume the last session
+  update [--check]   Build and install GitHub main, or only check for updates
+  version            Print the installed version
+  help [command]     Show help
+
+Options:
+  --help, -h         Show help
+  --version          Print the installed version
+  --restore          Resume the last session
+  --update           Install the latest GitHub main
+  --cwd-file FILE    Write the final directory on exit
+
+Use tfe ./update to browse a folder named update. Press ? in TFE for shortcuts.`
 
 func Run(version string) {
 	restore := flag.Bool("restore", false, "restore last session")
 	show := flag.Bool("version", false, "print TFE version")
+	upgrade := flag.Bool("update", false, "update from GitHub")
+	check := flag.Bool("check", false, "check for updates")
 	cwd := flag.String("cwd-file", "", "write final directory to this file on exit")
-	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "TFE — Terminal File Explorer\nUsage: tfe [options] [directory]\nPress ? for searchable shortcuts.\n  --help     show this help")
-		fmt.Fprintln(flag.CommandLine.Output(), "  --restore  restore last session\n  --version  print TFE version\n  --cwd-file FILE  write final directory on exit")
-	}
+	flag.Usage = func() { fmt.Fprintln(flag.CommandLine.Output(), usage) }
 	flag.Parse()
+	args := flag.Args()
+	if len(args) > 0 && flag.NFlag() == 0 && os.Args[1] != "--" {
+		name := args[0]
+		switch name {
+		case "help":
+			if len(args) > 1 && args[1] == "update" {
+				updateHelp()
+			} else {
+				fmt.Println(usage)
+			}
+			return
+		case "open", "restore", "version", "update":
+			args = args[1:]
+			if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+				if name == "update" {
+					updateHelp()
+				} else {
+					fmt.Println(usage)
+				}
+				return
+			}
+			switch name {
+			case "restore":
+				*restore = true
+			case "version":
+				*show = true
+			case "update":
+				*upgrade = true
+				if len(args) == 1 && args[0] == "--check" {
+					*check = true
+					args = nil
+				}
+			}
+			if name != "open" && len(args) != 0 {
+				flag.Usage()
+				os.Exit(2)
+			}
+		}
+	}
+	if *check && !*upgrade || *upgrade && (*show || *restore || len(args) > 0) {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if *upgrade {
+		if err := update.Run(*check); err != nil {
+			fmt.Fprintln(os.Stderr, "tfe update:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *show {
 		if version == "" {
 			version = "dev"
@@ -37,13 +109,13 @@ func Run(version string) {
 		fmt.Println("TFE", version)
 		return
 	}
-	if flag.NArg() > 1 {
+	if len(args) > 1 {
 		flag.Usage()
 		os.Exit(2)
 	}
 	cfg := loadConfig()
-	if flag.NArg() == 1 {
-		cfg.defaultPath = flag.Arg(0)
+	if len(args) == 1 {
+		cfg.defaultPath = args[0]
 	}
 	applyTheme(cfg.Theme)
 	m := initialModel(cfg)
@@ -60,7 +132,7 @@ func Run(version string) {
 		}
 	}
 	m.visits[m.currentDir]++
-	if *restore && flag.NArg() == 0 {
+	if *restore && len(args) == 0 {
 		m.restoreSession(sessionPath())
 	}
 	if w, e := fsnotify.NewWatcher(); e == nil {
@@ -88,4 +160,10 @@ func Run(version string) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func updateHelp() {
+	fmt.Println(`Usage: tfe update [--check]
+Fetch main from github.com/wiktrek/file-explorer and rebuild this executable.
+Requires Git and Go. Use --check to compare revisions without installing.`)
 }

@@ -4,7 +4,7 @@ Browse directories in tabs, search names or file contents, preview files, and ed
 
 ## Install
 
-Install Go 1.24.2 or newer and run the installer from the repository. Both installers build TFE for your user account. Run the same command again to update it.
+Install Go 1.24.2 or newer and run the installer from the repository. Both installers build TFE for your user account. After installation, run `tfe update` from any directory to install the latest code from GitHub.
 
 **Linux and macOS**
 
@@ -30,11 +30,21 @@ On Linux and macOS, run `make uninstall` from the repository to remove the insta
 
 ```text
 tfe [options] [directory]
+tfe open [directory]
+tfe help
+tfe version
+tfe restore
+tfe update --check
+tfe update
 tfe --restore
 tfe --help
 tfe --version
 tfe --cwd-file FILE [directory]
 ```
+
+Run `tfe update --check` to compare the installed Git revision with [main](https://github.com/wiktrek/file-explorer/tree/main). When the revisions differ, `tfe update` clones main into a temporary directory, builds it with Go and replaces the running executable for the next launch. Git, Go and write access to the install directory are required. The updater leaves your working tree and settings alone. A matching revision skips the build, including for local builds with uncommitted changes. Rerun the installer to install local edits.
+
+Command names are reserved. Use `tfe ./help` or `tfe open help` to browse a directory named `help`.
 
 A directory argument overrides DefaultPath. For Bash or Zsh, run `source ./shell.sh` from this checkout and use `tfecd` to change your shell's directory on exit. To keep the function, source the script by absolute path in your shell startup file. Plain `tfe` leaves your shell in place.
 
