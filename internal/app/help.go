@@ -14,11 +14,11 @@ type helpGroup struct {
 }
 
 var helpGroups = []helpGroup{
-	{"Navigation", []string{"↑ ↓ / j k", "enter", "esc", "alt+left/right", "J", "B / b"}},
+	{"Navigation", []string{"↑ ↓ / j k", "enter", "esc", "alt+left/right", "J", "Z", "B / b"}},
 	{"Search", []string{"/", "ctrl+f", "F"}},
 	{"Tabs and panes", []string{"t / w", "tab / shift+tab", "|", "ctrl+w"}},
 	{"Selection and clipboard", []string{"space", "ctrl+a", "ctrl+c/y", "ctrl+x/m", "ctrl+v/p", "c", "o / s / r"}},
-	{"File operations", []string{"n", "f2/r", "R", "d", "D", "u", "X", "P"}},
+	{"File operations", []string{"n", "f2/r", "R", "d", "D", "u", "U", "X", "P"}},
 	{"Editor and apps", []string{"e", "ctrl+s", "o", "O", "!"}},
 	{"Archives", []string{"a", "ctrl+x"}},
 	{"View and themes", []string{"v / [ ]", "V", "i", "s/S", ".", "T"}},

@@ -28,6 +28,7 @@ func initialModel(config Config) model {
 	input.Cursor.SetMode(cursor.CursorStatic)
 	m := model{
 		config:    config,
+		extras:    extras{visits: map[string]int{}},
 		viewState: viewDefault,
 		input:     input,
 		editor:    newEditor(),
@@ -50,7 +51,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	nm := next.(model)
 	if nm.dirty && nm.viewState == viewDefault && nm.panel == "" && nm.op == nil && !nm.recursive {
 		nm.dirty = false
-		refresh := nm.refresh(nm.selectedName())
+		refresh := nm.reloadListing(nm.selectedName())
 		nm.reloadOther()
 		cmd = tea.Batch(cmd, refresh)
 	}
@@ -65,6 +66,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		gen, dir := nm.gitGen, nm.currentDir
 		cmd = tea.Batch(cmd, func() tea.Msg { return gitMsg{gen, gitTags(dir)} })
 	}
+	for _, l := range []*listing{&nm.activeList, &nm.passiveList} {
+		if l.pending != nil {
+			cmd = tea.Batch(cmd, l.pending)
+			l.pending = nil
+			l.stream = nil
+		}
+	}
 	if pcmd := nm.previewCmd(); pcmd != nil {
 		cmd = tea.Batch(cmd, pcmd)
 	}
@@ -73,8 +81,24 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case listedMsg:
+		m.listed(msg)
+		return m, nil
+	case tea.MouseMsg:
+		return m.mouse(msg)
 	case changedMsg:
 		m.dirty = true
+		if msg.all || m.diff {
+			m.clearPreviews()
+		} else {
+			m.previewGen++
+			m.previewLoading = ""
+			for path, p := range m.previews {
+				if msg.paths[path] || p.linkTarget != "" || p.isDir || p.err != nil {
+					delete(m.previews, path)
+				}
+			}
+		}
 		return m, waitChange(m.watcher)
 	case gitMsg:
 		if msg.gen == m.gitGen {
@@ -161,169 +185,6 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
-func (m model) updateDefault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	key := msg.String()
-	if alt := m.config.Bindings[key]; alt != "" {
-		key = alt
-	}
-	return m.runAction(key)
-}
-func (m model) runAction(key string) (tea.Model, tea.Cmd) {
-	if key != "q" && key != "ctrl+q" {
-		m.quitArmed = false
-	}
-	m.status = ""
-	m.statusErr = false
-	file, hasFile := m.selected()
-	path := ""
-	if hasFile {
-		path = filepath.Join(m.currentDir, file.path)
-	}
-
-	if cmd, ok := m.extraKey(key, path); ok {
-		return m, cmd
-	}
-	switch key {
-	case "q":
-		return m.quit()
-	case "up", "k":
-		m.moveCursor(-1, true)
-	case "down", "j":
-		m.moveCursor(1, true)
-	case "pgup", "ctrl+u":
-		m.moveCursor(-m.listHeight(), false)
-	case "pgdown", "ctrl+d":
-		m.moveCursor(m.listHeight(), false)
-	case "home", "g":
-		m.setCursor(0)
-	case "end", "G":
-		m.setCursor(len(m.files) - 1)
-	case "esc", "backspace", "left", "h":
-		if m.search != "" {
-			m.clearSearch()
-			return m, m.refresh(m.selectedName())
-		}
-		if key == "esc" && len(m.marks) > 0 {
-			clear(m.marks)
-			m.setStatus("cleared marks")
-			return m, nil
-		}
-		from := filepath.Base(m.currentDir)
-		m.loadDir(goUp(m.currentDir))
-		m.selectName(from)
-	case "enter", "right", "l":
-		if !hasFile {
-			return m, nil
-		}
-		if file.isDir {
-			m.loadDir(path)
-			return m, nil
-		}
-		if key == "enter" {
-			// text goes to $EDITOR, images, PDFs and the like to their own app
-			if text, isText, _, err := readText(path, 8*1024); err == nil && !isText && text != "" {
-				return m, openDefault(path)
-			}
-			return m, m.openExternal(path)
-		}
-	case "o":
-		if hasFile {
-			return m, m.openExternal(path)
-		}
-	case "O":
-		if hasFile {
-			return m, openDefault(path)
-		}
-	case "e":
-		if hasFile && !file.isDir {
-			return m, m.openEditor(path)
-		}
-	case " ":
-		if hasFile {
-			if m.marks[path] {
-				delete(m.marks, path)
-			} else {
-				m.marks[path] = true
-			}
-			m.moveCursor(1, false)
-		}
-	case "ctrl+a":
-		// mark everything shown, or unmark it when it's all marked already
-		all := true
-		for _, f := range m.files {
-			all = all && m.marks[filepath.Join(m.currentDir, f.path)]
-		}
-		for _, f := range m.files {
-			if all {
-				delete(m.marks, filepath.Join(m.currentDir, f.path))
-			} else {
-				m.marks[filepath.Join(m.currentDir, f.path)] = true
-			}
-		}
-	case "s":
-		m.sortBy = (m.sortBy + 1) % 3
-		m.setStatus("sorted by " + m.sortBy.String())
-		return m, m.refresh(m.selectedName())
-	case "S":
-		m.reverse = !m.reverse
-		return m, m.refresh(m.selectedName())
-	case "/":
-		return m, m.startSearch(false)
-	case "ctrl+f":
-		return m, m.startSearch(true)
-	case "d", "delete", "D", "shift+delete":
-		if targets := m.targets(path); len(targets) > 0 && !m.busy() {
-			m.viewState = viewConfirmDelete
-			m.deleteTargets = targets
-			m.deletePermanent = key == "D" || key == "shift+delete"
-			m.confirmYes = false
-		}
-	case "f2", "r":
-		if hasFile && !m.busy() {
-			m.viewState = viewRename
-			m.input.SetValue(filepath.Base(file.path))
-			m.input.CursorEnd()
-			return m, m.input.Focus()
-		}
-	case "ctrl+n", "n":
-		if m.busy() {
-			return m, nil
-		}
-		m.viewState = viewNew
-		m.input.SetValue("")
-		return m, m.input.Focus()
-	case "ctrl+c", "y", "ctrl+x", "m":
-		if targets := m.targets(path); len(targets) > 0 {
-			cut := key == "ctrl+x" || key == "m"
-			m.clipboard = Clipboard{paths: targets, cut: cut}
-			clear(m.marks)
-			verb := "copied "
-			if cut {
-				verb = "cut "
-			}
-			m.setStatus(verb + itemsLabel(targets) + ", ctrl+v to paste")
-		}
-	case "ctrl+v", "p":
-		return m, m.paste()
-	case "c":
-		if hasFile {
-			viaTerminal, err := copyToClipboard(path)
-			switch {
-			case err != nil:
-				m.setError(err)
-			case viaTerminal:
-				m.setStatus("sent path to the terminal clipboard (needs OSC 52 support) " + path)
-			default:
-				m.setStatus("copied path " + path)
-			}
-		}
-	case ".":
-		m.config.showHidden = !m.config.showHidden
-		return m, m.refresh(m.selectedName())
-	}
-	return m, nil
-}
-
 // targets are the marked files, or the selected one when nothing is marked
 func (m model) targets(selected string) []string {
 	if len(m.marks) == 0 {
@@ -335,93 +196,6 @@ func (m model) targets(selected string) []string {
 	paths := slices.Collect(maps.Keys(m.marks))
 	slices.Sort(paths)
 	return paths
-}
-
-func (m model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.clearSearch()
-		return m, m.refresh(m.selectedName())
-	case "enter":
-		m.searching = false
-		m.input.Blur()
-		if m.search == "" {
-			m.recursive = false
-			m.content = false
-		}
-		return m, nil
-	case "up", "ctrl+p":
-		m.moveCursor(-1, true)
-		return m, nil
-	case "down", "ctrl+n":
-		m.moveCursor(1, true)
-		return m, nil
-	case "tab":
-		if m.content {
-			return m, nil
-		}
-		m.recursive = !m.recursive
-		return m, m.applySearch()
-	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	if m.input.Value() != m.search {
-		m.search = m.input.Value()
-		m.cursor = 0
-		return m, tea.Batch(cmd, m.applySearch())
-	}
-	return m, cmd
-}
-
-// updateInput handles the rename and new file prompts
-func (m model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		m.closeInput()
-		return m, nil
-	case "enter":
-		name := strings.TrimSpace(m.input.Value())
-		state := m.viewState
-		m.closeInput()
-		if name == "" {
-			return m, nil
-		}
-		if state == viewNew {
-			return m, m.create(name)
-		}
-		return m, m.rename(name)
-	}
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	return m, cmd
-}
-
-func (m model) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "left", "right", "h", "l", "tab":
-		m.confirmYes = !m.confirmYes
-		return m, nil
-	case "y":
-		m.confirmYes = true
-	case "n", "esc", "q":
-		m.confirmYes = false
-	case "enter":
-	default:
-		return m, nil
-	}
-	m.viewState = viewDefault
-	targets := m.deleteTargets
-	m.deleteTargets = nil
-	if !m.confirmYes {
-		return m, nil
-	}
-	for _, p := range targets {
-		if isProtected(p) {
-			m.setError(fmt.Errorf("refusing to delete %s", p))
-			return m, nil
-		}
-	}
-	return m, m.deletePaths(targets, m.deletePermanent)
 }
 
 func (m *model) closeInput() {
@@ -438,7 +212,7 @@ func (m *model) create(name string) tea.Cmd {
 	}
 	// "a/b/c.txt" shows up as "a" in the current folder
 	first := strings.Split(filepath.ToSlash(filepath.Clean(name)), "/")[0]
-	m.undo = []change{record(filepath.Join(m.currentDir, name), "")}
+	m.pushUndo([]change{record(filepath.Join(m.currentDir, name), "")})
 	m.setStatus("created " + name)
 	m.clearSearch()
 	return m.refresh(first)
@@ -465,7 +239,7 @@ func (m *model) rename(name string) tea.Cmd {
 		m.setError(err)
 		return nil
 	}
-	m.undo = []change{record(dst, src)}
+	m.pushUndo([]change{record(dst, src)})
 	for i, p := range m.clipboard.paths {
 		if p == src {
 			m.clipboard.paths[i] = dst
@@ -503,7 +277,7 @@ func (m *model) loadDir(dir string) {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	files, err := loadFiles(dir, m.listOptions())
+	files, err := m.activeList.open(dir, m.listOptions(), false)
 	if err != nil {
 		m.setError(err)
 		return
@@ -512,6 +286,9 @@ func (m *model) loadDir(dir string) {
 	if m.currentDir != "" && dir != m.currentDir && !m.travel {
 		m.back = append(m.back, m.currentDir)
 		m.forward = nil
+	}
+	if m.currentDir != dir && m.visits != nil {
+		m.visits[dir]++
 	}
 	m.currentDir = dir
 	m.clearPreviews()
@@ -525,18 +302,21 @@ func (m *model) loadDir(dir string) {
 // selectName under the cursor
 func (m *model) refresh(selectName string) tea.Cmd {
 	m.clearPreviews()
+	return m.reloadListing(selectName)
+}
+func (m *model) reloadListing(selectName string) tea.Cmd {
 	m.metadata()
 	if m.recursive && m.search != "" {
 		return m.applySearch()
 	}
-	files, err := loadFiles(m.currentDir, m.listOptions())
+	files, err := m.activeList.open(m.currentDir, m.listOptions(), false)
 	if err != nil {
 		m.setError(err)
 		// the folder is gone, go up until something exists
 		for !pathExists(m.currentDir) && m.currentDir != goUp(m.currentDir) {
 			m.currentDir = goUp(m.currentDir)
 		}
-		files, _ = loadFiles(m.currentDir, m.listOptions())
+		files, _ = m.activeList.open(m.currentDir, m.listOptions(), false)
 	}
 	if m.search != "" {
 		files = filterFiles(files, m.search)
@@ -544,6 +324,7 @@ func (m *model) refresh(selectName string) tea.Cmd {
 	m.files = files
 	if !m.selectName(selectName) {
 		m.setCursor(m.cursor)
+		m.activeList.wanted = selectName
 	}
 	return nil
 }
@@ -563,8 +344,7 @@ func (m *model) applySearch() tea.Cmd {
 	}
 	if !m.recursive || m.search == "" {
 		m.status = ""
-		files, _ := loadFiles(m.currentDir, m.listOptions())
-		m.files = filterFiles(files, m.search)
+		m.files = filterFiles(m.activeList.files, m.search)
 		m.setCursor(m.cursor)
 		return nil
 	}
@@ -609,6 +389,9 @@ func (m model) selectedName() string {
 }
 
 func (m *model) selectName(name string) bool {
+	if m.activeList.loading {
+		m.activeList.wanted = name
+	}
 	if name == "" {
 		return false
 	}
@@ -636,6 +419,9 @@ func (m *model) moveCursor(delta int, wrap bool) {
 
 func (m *model) setCursor(i int) {
 	m.cursor = max(0, min(i, len(m.files)-1))
+	if m.activeList.loading && len(m.files) > 0 {
+		m.activeList.wanted = m.selectedName()
+	}
 	m.fixOffset()
 }
 

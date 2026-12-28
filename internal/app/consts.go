@@ -83,14 +83,15 @@ type Clipboard struct {
 
 type model struct {
 	extras
-	files      []File
-	cursor     int
-	offset     int
-	currentDir string
-	config     Config
-	sortBy     sortMode
-	reverse    bool
-	viewState  viewState
+	activeList, passiveList listing
+	files                   []File
+	cursor                  int
+	offset                  int
+	currentDir              string
+	config                  Config
+	sortBy                  sortMode
+	reverse                 bool
+	viewState               viewState
 
 	// input is shared by search, rename and new
 	input     textinput.Model

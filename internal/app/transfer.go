@@ -1,13 +1,13 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/wiktrek/file-explorer/internal/filesystem"
 )
 
 type pair struct {
@@ -94,11 +94,6 @@ func (m *model) resolve(key string) tea.Cmd {
 
 func (t *transfer) run(op *operation) opDoneMsg {
 	var res opDoneMsg
-	if !t.cut {
-		for _, p := range t.plan {
-			op.total.Add(treeSize([]string{p.src}, op.ctx))
-		}
-	}
 	for _, p := range t.plan {
 		if e := op.ctx.Err(); e != nil {
 			res.failed = true
@@ -141,12 +136,13 @@ func (t *transfer) one(op *operation, p pair, res *opDoneMsg) error {
 		}
 		res.undo = append(res.undo, record(backup, p.dst))
 	}
+	var snapshot string
 	original := ""
 	if t.cut {
 		original = p.src
 		e = moveFile(p.src, p.dst, nil, op.ctx)
 	} else {
-		e = copyPath(p.src, p.dst, &op.done, op.ctx)
+		snapshot, e = filesystem.Copy(op.ctx, p.src, p.dst, &op.done)
 	}
 	if e != nil {
 		if p.overwrite {
@@ -157,13 +153,13 @@ func (t *transfer) one(op *operation, p pair, res *opDoneMsg) error {
 		}
 		return e
 	}
-	res.undo = append(res.undo, record(p.dst, original))
-	return nil
-}
-
-func checkCancel(ctx []context.Context) error {
-	if len(ctx) > 0 {
-		return ctx[0].Err()
+	if t.cut {
+		res.undo = append(res.undo, record(p.dst, original))
+	} else {
+		var c change
+		c.Path = p.dst
+		c.Snapshot = snapshot
+		res.undo = append(res.undo, c)
 	}
 	return nil
 }

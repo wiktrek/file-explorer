@@ -32,7 +32,7 @@ func (m *model) reloadOther() {
 	if m.other == nil {
 		return
 	}
-	files, err := loadFiles(m.other.dir, m.listOptions())
+	files, err := m.passiveList.open(m.other.dir, m.listOptions(), true)
 	if err != nil {
 		m.closeOther()
 		m.setError(err)
@@ -59,7 +59,10 @@ func (m *model) focusOther() {
 	m.reloadOther()
 }
 
-type changedMsg struct{}
+type changedMsg struct {
+	paths map[string]bool
+	all   bool
+}
 
 func (m *model) syncWatches() {
 	if m.watcher == nil {
@@ -89,12 +92,19 @@ func waitChange(w *fsnotify.Watcher) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
+		msg := changedMsg{paths: map[string]bool{}}
 		select {
-		case _, ok := <-w.Events:
+		case ev, ok := <-w.Events:
+			if len(msg.paths) < 512 {
+				msg.paths[ev.Name] = true
+			} else {
+				msg.all = true
+			}
 			if !ok {
 				return nil
 			}
 		case _, ok := <-w.Errors:
+			msg.all = true
 			if !ok {
 				return nil
 			}
@@ -104,16 +114,22 @@ func waitChange(w *fsnotify.Watcher) tea.Cmd {
 		defer timer.Stop()
 		for {
 			select {
-			case _, ok := <-w.Events:
+			case ev, ok := <-w.Events:
+				if len(msg.paths) < 512 {
+					msg.paths[ev.Name] = true
+				} else {
+					msg.all = true
+				}
 				if !ok {
 					return nil
 				}
 			case _, ok := <-w.Errors:
+				msg.all = true
 				if !ok {
 					return nil
 				}
 			case <-timer.C:
-				return changedMsg{}
+				return msg
 			}
 		}
 	}

@@ -1,12 +1,9 @@
 package app
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -16,7 +13,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unicode/utf8"
+
+	"github.com/wiktrek/file-explorer/internal/filesystem"
+	textpreview "github.com/wiktrek/file-explorer/internal/preview"
 
 	"github.com/aymanbagabas/go-osc52/v2"
 
@@ -24,82 +23,18 @@ import (
 	"github.com/wiktrek/file-explorer/internal/platform"
 )
 
-type preferences struct {
-	Theme                string
-	Columns, Ignore, Git bool
-	Bindings             map[string]string
-	Commands             map[string][]string
-}
-type jsonConfig struct {
-	preferences
-	DefaultPath string
-	HidePath    bool
-	Keybinds    bool
-	ShowHidden  bool
-}
-type Config struct {
-	preferences
-	defaultPath string
-	hidePath    bool
-	keybinds    bool
-	showHidden  bool
-}
-
-// configPaths returns where config.json is looked up, in order
-func configPaths() []string {
-	paths := []string{"config.json"}
-	if dir, err := os.UserConfigDir(); err == nil {
-		paths = append(paths, filepath.Join(dir, "tfe", "config.json"))
-	}
-	return paths
-}
-
-func loadConfig() Config {
-	// defaults for when there is no config file (or a field is missing)
-	config := jsonConfig{preferences: preferences{Git: true}, Keybinds: true, ShowHidden: true}
-	for _, p := range configPaths() {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		if err := json.NewDecoder(bytes.NewBuffer(b)).Decode(&config); err != nil {
-			fmt.Fprintf(os.Stderr, "invalid config %s: %v\n", p, err)
-		}
-		break
-	}
-	if isDir, _ := isDirectory(config.DefaultPath); !isDir {
-		config.DefaultPath, _ = os.Getwd()
-	}
-	if abs, err := filepath.Abs(config.DefaultPath); err == nil {
-		config.DefaultPath = abs
-	}
-	config.Commands = nil
-	config.Bindings = nil
-	if paths := configPaths(); len(paths) > 1 {
-		if data, e := os.ReadFile(paths[1]); e == nil {
-			var trusted preferences
-			if json.Unmarshal(data, &trusted) == nil {
-				config.Commands = trusted.Commands
-				config.Bindings = trusted.Bindings
-			}
-		}
-	}
-	return Config{preferences: config.preferences,
-		defaultPath: config.DefaultPath,
-		hidePath:    config.HidePath,
-		keybinds:    config.Keybinds,
-		showHidden:  config.ShowHidden,
-	}
-}
-
 // loadFiles lists dir with folders first, then files, sorted by opts
 func loadFiles(dir string, opts listOptions) ([]File, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
+	files := entryFiles(dir, entries, opts, ignoredPaths(dir, opts.ignore, false))
+	sortFiles(files, opts.sortBy, opts.reverse)
+	return files, nil
+}
+func entryFiles(dir string, entries []os.DirEntry, opts listOptions, ignored map[string]bool) []File {
 	needInfo := opts.columns || opts.sortBy != sortName
-	ignored := ignoredPaths(dir, opts.ignore, false)
 	files := make([]File, 0, len(entries))
 	for _, entry := range entries {
 		if ignored[entry.Name()] || !opts.showHidden && platform.IsHidden(entry) {
@@ -122,13 +57,32 @@ func loadFiles(dir string, opts listOptions) ([]File, error) {
 		f.icon = icons.Lookup(entry.Name(), f.isDir)
 		files = append(files, f)
 	}
-	sortFiles(files, opts.sortBy, opts.reverse)
-	return files, nil
+	return files
+}
+
+// Compare common ASCII names without allocating folded strings on every comparison.
+func compareNames(a, b string) int {
+	for i := 0; i < min(len(a), len(b)); i++ {
+		x, y := a[i], b[i]
+		if x >= 128 || y >= 128 {
+			return strings.Compare(strings.ToLower(a[i:]), strings.ToLower(b[i:]))
+		}
+		if x >= 'A' && x <= 'Z' {
+			x += 'a' - 'A'
+		}
+		if y >= 'A' && y <= 'Z' {
+			y += 'a' - 'A'
+		}
+		if x != y {
+			return int(x) - int(y)
+		}
+	}
+	return len(a) - len(b)
 }
 
 // sortFiles keeps folders first. Size and date sort biggest/newest first.
 func sortFiles(files []File, sortBy sortMode, reverse bool) {
-	slices.SortStableFunc(files, func(a, b File) int {
+	slices.SortFunc(files, func(a, b File) int {
 		if a.isDir != b.isDir {
 			if a.isDir {
 				return -1
@@ -146,7 +100,10 @@ func sortFiles(files []File, sortBy sortMode, reverse bool) {
 			c = b.modTime.Compare(a.modTime)
 		}
 		if c == 0 {
-			c = cmp.Compare(strings.ToLower(a.path), strings.ToLower(b.path))
+			c = compareNames(a.path, b.path)
+		}
+		if c == 0 {
+			c = cmp.Compare(a.path, b.path)
 		}
 		if reverse {
 			return -c
@@ -289,133 +246,18 @@ func deletePath(path string, permanent bool, undo ...*change) error {
 
 // moveFile renames src to dst, copying across drives. progress counts copied bytes.
 func moveFile(src, dst string, progress *atomic.Int64, ctx ...context.Context) error {
-	if e := checkCancel(ctx); e != nil {
-		return e
-	}
-	if pathExists(dst) {
-		return fmt.Errorf("%s already exists", filepath.Base(dst))
-	}
-	err := os.Rename(src, dst)
-	if err != nil && platform.IsCrossDevice(err) {
-		// rename doesn't work between drives, fall back to copy + delete
-		if err := copyPath(src, dst, progress, ctx...); err != nil {
-
-			return err
-		}
-		return os.RemoveAll(src)
-	}
-	return err
+	return filesystem.Move(operationContext(ctx), src, dst, progress)
 }
-
-// copyPath copies a file or a whole folder. progress counts copied bytes and can be nil.
+func operationContext(ctx []context.Context) context.Context {
+	if len(ctx) > 0 {
+		return ctx[0]
+	}
+	return context.Background()
+}
+func isInside(path, dir string) bool { return filesystem.Inside(path, dir) }
 func copyPath(src, dst string, progress *atomic.Int64, ctx ...context.Context) error {
-	if e := checkCancel(ctx); e != nil {
-		return e
-	}
-	if isInside(dst, src) {
-		return fmt.Errorf("can't copy a folder into itself")
-	}
-	info, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	switch {
-	case info.IsDir():
-		if err := os.Mkdir(dst, info.Mode().Perm()); err != nil {
-			return err
-		}
-		complete := false
-		defer func() {
-			if !complete {
-				os.RemoveAll(dst)
-			}
-		}()
-		entries, err := os.ReadDir(src)
-		if err != nil {
-			return err
-		}
-		for _, e := range entries {
-			if err := copyPath(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), progress, ctx...); err != nil {
-				return err
-			}
-		}
-		complete = true
-		return nil
-	case info.Mode()&os.ModeSymlink != 0:
-		target, err := os.Readlink(src)
-		if err != nil {
-			return err
-		}
-		return os.Symlink(target, dst)
-	case info.Mode().IsRegular():
-		return copyFile(src, dst, info.Mode().Perm(), progress, ctx...)
-	default:
-		return fmt.Errorf("%s is not a regular file", src)
-	}
-}
-
-type progressWriter struct {
-	ctx      []context.Context
-	w        io.Writer
-	progress *atomic.Int64
-}
-
-func (p progressWriter) Write(b []byte) (int, error) {
-	if e := checkCancel(p.ctx); e != nil {
-		return 0, e
-	}
-	n, err := p.w.Write(b)
-	if p.progress != nil {
-		p.progress.Add(int64(n))
-	}
-	return n, err
-}
-
-func copyFile(src, dst string, perm os.FileMode, progress *atomic.Int64, ctx ...context.Context) error {
-	if e := checkCancel(ctx); e != nil {
-		return e
-	}
-	source, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer source.Close()
-
-	destination, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(progressWriter{ctx, destination, progress}, source); err != nil {
-		destination.Close()
-		os.Remove(dst)
-		return err
-	}
-	return destination.Close()
-}
-
-// treeSize adds up the sizes of the regular files in paths (folders included)
-func treeSize(paths []string, ctx ...context.Context) int64 {
-	var total int64
-	for _, p := range paths {
-		filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
-			if checkCancel(ctx) != nil {
-				return filepath.SkipAll
-			}
-			if err == nil && d.Type().IsRegular() {
-				if info, err := d.Info(); err == nil {
-					total += info.Size()
-				}
-			}
-			return nil
-		})
-	}
-	return total
-}
-
-// isInside reports whether path is dir or somewhere inside of it
-func isInside(path, dir string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	_, err := filesystem.Copy(operationContext(ctx), src, dst, progress)
+	return err
 }
 
 // freeName returns "name.ext", "name copy.ext", "name copy 2.ext"... whichever doesn't exist in dir yet
@@ -501,36 +343,11 @@ const maxPreviewBytes = 64 * 1024
 const maxEditorBytes = 2 * 1024 * 1024
 
 // readText reads up to limit bytes and reports whether the file looks like text
-func readText(path string, limit int64) (text string, isText bool, size int64, err error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", false, 0, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return "", false, 0, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit))
-	if err != nil {
-		return "", false, info.Size(), err
-	}
-	return string(data), looksLikeText(data), info.Size(), nil
+func readText(path string, limit int64) (string, bool, int64, error) {
+	return textpreview.ReadText(path, limit)
 }
+func looksLikeText(data []byte) bool { return textpreview.LooksLikeText(data) }
 
-func looksLikeText(data []byte) bool {
-	if bytes.IndexByte(data, 0) != -1 {
-		return false
-	}
-	// the read limit can cut a multi byte rune in half
-	for i := 0; i < 3 && len(data) > 0 && !utf8.Valid(data); i++ {
-		data = data[:len(data)-1]
-	}
-	return utf8.Valid(data)
-}
-
-// syncedOutput is the program's output. Bubble Tea writes each frame with a
-// single Write, so the lock keeps our own escape sequences out of its frames.
 type syncedOutput struct {
 	*os.File
 	mu sync.Mutex

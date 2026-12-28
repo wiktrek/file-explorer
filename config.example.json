@@ -4,6 +4,8 @@
     "Keybinds": true,
     "ShowHidden": true,
     "Theme": "harbor",
+    "MaxExtractBytes": 4294967296,
+    "MaxExtractEntries": 100000,
     "Git": true,
     "Ignore": false,
     "Columns": false,

@@ -30,6 +30,8 @@ func (o *operation) String() string {
 	switch {
 	case o.bytes && total > 0:
 		s += fmt.Sprintf(" · %d%% (%s / %s)", min(100, done*100/total), display.Size(done), display.Size(total))
+	case o.bytes:
+		s += " · " + display.Size(done)
 	case !o.bytes && total > 1:
 		s += fmt.Sprintf(" · %d/%d", done, total)
 	}
@@ -39,6 +41,7 @@ func (o *operation) String() string {
 type opTickMsg struct{}
 
 type opDoneMsg struct {
+	reverting  bool
 	archive    string
 	entries    []string
 	undo       []change
@@ -76,7 +79,10 @@ func (m *model) finishOp(msg opDoneMsg) tea.Cmd {
 		m.setStatus("")
 		return m.prompt("a", "")
 	}
-	m.undo = msg.undo
+	if msg.reverting {
+		m.undo = m.undo[:len(m.undo)-1]
+	}
+	m.pushUndo(msg.undo)
 	m.quitArmed = false
 	// forget marks and clipboard entries that don't exist anymore
 	for p := range m.marks {
@@ -143,7 +149,7 @@ func (m *model) deletePaths(paths []string, permanent bool) tea.Cmd {
 			if e := deletePath(p, permanent, &c); e != nil {
 				err = e
 			} else {
-				if c.path != "" {
+				if c.Path != "" {
 					changes = append(changes, c)
 				}
 				ok++

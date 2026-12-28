@@ -86,7 +86,7 @@ func trashInto(trash, path, infoPath string, undo ...*change) error {
 			os.Remove(f.Name())
 		} else if len(undo) > 0 {
 			*undo[0] = record(filepath.Join(files, name), path)
-			undo[0].infoPath = f.Name()
+			undo[0].InfoPath = f.Name()
 		}
 		return err
 	}

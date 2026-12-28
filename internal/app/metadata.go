@@ -64,7 +64,7 @@ func gitTags(dir string) map[string]string {
 			continue
 		}
 		name := filepath.FromSlash(strings.TrimPrefix(strings.TrimSuffix(line[3:], "/"), prefix))
-		tag := strings.TrimSpace(line[:2])
+		tag := strings.TrimRight(line[:2], " ")
 		tags[name] = tag
 		if first, _, ok := strings.Cut(name, string(filepath.Separator)); ok {
 			tags[first] = tag
@@ -75,6 +75,9 @@ func gitTags(dir string) map[string]string {
 
 func (m model) summary() string {
 	s := fmt.Sprintf("%d items", len(m.files))
+	if m.activeList.loading {
+		s += " · loading…"
+	}
 	var size int64
 	if len(m.marks) > 0 {
 		for p := range m.marks {

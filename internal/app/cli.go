@@ -51,6 +51,15 @@ func Run(version string) {
 		fmt.Fprintln(os.Stderr, m.status)
 		os.Exit(1)
 	}
+	m.visits = map[string]int{}
+	history := historyPath()
+	if history != "" {
+		if e := m.readHistory(history); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			history = ""
+		}
+	}
+	m.visits[m.currentDir]++
 	if *restore && flag.NArg() == 0 {
 		m.restoreSession(sessionPath())
 	}
@@ -61,7 +70,12 @@ func Run(version string) {
 	} else {
 		m.setError(e)
 	}
-	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithOutput(output)).Run()
+	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(output)).Run()
+	if err == nil && history != "" {
+		if e := final.(model).writeHistory(history); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+		}
+	}
 	if err == nil && sessionPath() != "" {
 		if e := final.(model).saveSession(sessionPath()); e != nil {
 			fmt.Fprintln(os.Stderr, e)

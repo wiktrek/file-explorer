@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -31,7 +32,10 @@ type extras struct {
 	git                        map[string]string
 	gitGen, gitStarted         int
 	free                       string
-	undo                       []change
+	undo                       [][]change
+	visits                     map[string]int
+	clickPath                  string
+	clicked                    time.Time
 	pending                    *transfer
 	entries                    []string
 }
@@ -183,7 +187,7 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 		}
 	case "B":
 		m.bookmark()
-	case "b", "?", "J", ":":
+	case "Z", "b", "?", "J", ":":
 		return m.prompt(k, ""), true
 	case "F":
 		cmd := m.startSearch(true)
@@ -227,6 +231,11 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 	case "X":
 		if m.op != nil {
 			m.op.cancel()
+		}
+	case "U":
+		if !m.busy() && len(m.undo) > 0 {
+			m.panel = "discard"
+			m.scroll = 0
 		}
 	case "u":
 		if !m.busy() {
@@ -280,13 +289,13 @@ var moreKeys = []keybind{
 	{"B / b", "toggle bookmark / jump to bookmark"},
 	{"t / w", "new tab / close tab"},
 	{"tab / shift+tab", "next / previous tab"},
-	{"J", "jump to directory · tab completes"},
+	{"Z", "frequent directories"}, {"J", "jump to directory · tab completes"},
 	{"F", "search contents with ripgrep"},
 	{"v / [ ]", "toggle / resize preview"},
 	{"i", "size and date columns"}, {"I", "toggle Git ignore"},
 	{"!", "shell in selected folder"},
 	{"X", "cancel operation"},
-	{"u", "undo last operation"},
+	{"u", "undo last operation"}, {"U", "forget newest undo entry"},
 	{"R", "bulk rename marked files"},
 	{"P", "properties and permissions"},
 	{"a", "browse and extract archive"},
@@ -302,6 +311,8 @@ func (m model) panelRows() []string {
 	var rows []string
 	q := m.input.Value()
 	switch m.panel {
+	case "Z":
+		rows = m.frequent()
 	case "b":
 		rows = m.bookmarks
 	case "a":
@@ -354,10 +365,13 @@ func (m model) expand(p string) string {
 }
 
 func (m model) panelView() string {
+	if m.panel == "discard" {
+		return "Forget newest undo entry? Files stay in place. [y/N]"
+	}
 	if m.panel == "?" || m.panel == ":" {
 		return m.helpPanel()
 	}
-	title := map[string]string{"b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
+	title := map[string]string{"Z": "Frequent directories", "b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
 	lines := []string{titleStyle.Render(title) + "  esc close", m.input.View()}
 	rows := m.panelRows()
 	h := max(1, m.height-3)
@@ -377,6 +391,14 @@ func (m model) panelView() string {
 
 func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if m.panel == "discard" {
+		m.panel = ""
+		if key == "y" && len(m.undo) > 0 {
+			m.undo = m.undo[:len(m.undo)-1]
+			m.setStatus("forgot undo entry")
+		}
+		return *m, nil
+	}
 	panel := m.panel
 	if panel == "T" {
 		m.themeKey(key)
@@ -437,7 +459,7 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Blur()
 		var cmd tea.Cmd
 		switch panel {
-		case "b":
+		case "Z", "b":
 			if choice != "" {
 				m.loadDir(choice)
 			}

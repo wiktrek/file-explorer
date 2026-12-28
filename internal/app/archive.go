@@ -1,81 +1,25 @@
 package app
 
 import (
-	"archive/tar"
-	"archive/zip"
-	"compress/gzip"
-	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/wiktrek/file-explorer/internal/archive"
+	"github.com/wiktrek/file-explorer/internal/filesystem"
+	"github.com/wiktrek/file-explorer/internal/platform"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
-
-func walkArchive(ctx context.Context, path string, visit func(string, os.FileMode, io.Reader) error) error {
-	lower := strings.ToLower(path)
-	if strings.HasSuffix(lower, ".zip") {
-		z, e := zip.OpenReader(path)
-		if e != nil {
-			return e
-		}
-		defer z.Close()
-		for _, f := range z.File {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			r, e := f.Open()
-			if e != nil {
-				return e
-			}
-			e = visit(f.Name, f.Mode(), r)
-			r.Close()
-			if e != nil {
-				return e
-			}
-		}
-		return nil
-	}
-	f, e := os.Open(path)
-	if e != nil {
-		return e
-	}
-	defer f.Close()
-	var r io.Reader = f
-	if strings.HasSuffix(lower, ".gz") || strings.HasSuffix(lower, ".tgz") {
-		g, e := gzip.NewReader(f)
-		if e != nil {
-			return e
-		}
-		defer g.Close()
-		r = g
-	}
-	tr := tar.NewReader(r)
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		h, e := tr.Next()
-		if e == io.EOF {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		if e = visit(h.Name, h.FileInfo().Mode(), tr); e != nil {
-			return e
-		}
-	}
-}
 
 func (m *model) browse(path string) tea.Cmd {
 	op := &operation{verb: "listing", label: filepath.Base(path)}
 	return m.startOp(op, func() opDoneMsg {
 		result := opDoneMsg{archive: path}
-		e := walkArchive(op.ctx, path, func(name string, _ os.FileMode, _ io.Reader) error {
-			if len(result.entries) >= 100000 {
+		e := archive.Walk(op.ctx, path, func(name string, _ os.FileMode, _ io.Reader) error {
+			if len(result.entries) >= archive.EntryLimit(m.config.MaxExtractEntries) {
 				return fmt.Errorf("archive too large to list")
 			}
 			result.entries = append(result.entries, name)
@@ -97,9 +41,13 @@ func (m *model) extract(choice string) tea.Cmd {
 		if e := os.Mkdir(out, 0700); e != nil {
 			return opDoneMsg{failed: true, status: e.Error()}
 		}
-		e := walkArchive(op.ctx, path, func(name string, mode os.FileMode, r io.Reader) error {
+		budget := archive.NewBudget(m.config.MaxExtractBytes, m.config.MaxExtractEntries, platform.FreeBytes(out))
+		e := archive.Walk(op.ctx, path, func(name string, mode os.FileMode, r io.Reader) error {
 			if choice != "" && name != choice && !(strings.HasSuffix(choice, "/") && strings.HasPrefix(name, choice)) {
 				return nil
+			}
+			if err := budget.Entry(); err != nil {
+				return err
 			}
 			rel := filepath.FromSlash(name)
 			if !filepath.IsLocal(rel) || (!mode.IsDir() && !mode.IsRegular()) {
@@ -116,7 +64,7 @@ func (m *model) extract(choice string) tea.Cmd {
 			if e != nil {
 				return e
 			}
-			_, e = io.Copy(progressWriter{ctx: []context.Context{op.ctx}, w: f}, r)
+			e = budget.Copy(filesystem.ProgressWriter{Ctx: op.ctx, W: f}, r)
 			ce := f.Close()
 			if e != nil {
 				return e

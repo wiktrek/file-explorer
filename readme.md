@@ -40,6 +40,8 @@ A directory argument overrides DefaultPath. For Bash or Zsh, run `source ./shell
 
 On normal exit TFE saves tab directories, selections, active tab, dual panes and preview settings in `session.json` beside your user bookmarks. Run `tfe --restore` to resume. Missing directories are skipped. An explicit directory takes precedence over restoration.
 
+Click a row to select it, double-click to open it and scroll with the wheel. Click the inactive pane to focus it. Large folders show a first page of up to 512 entries while the rest load. Select all becomes available when loading finishes.
+
 TFE watches both open panes for changes in their immediate directories and keeps the selected name when possible. Refresh waits for dialogs, editing, operations and recursive searches to finish. Inactive tabs reload when you select them.
 
 ## Shortcuts
@@ -55,6 +57,7 @@ TFE watches both open panes for changes in their immediate directories and keeps
 | B / b | Toggle a persistent bookmark / choose a bookmark |
 | t / w | Duplicate the current directory in a tab / close tab |
 | Tab / Shift+Tab | Next / previous tab. Each tab remembers its directory, cursor and navigation history. |
+| Z | Search frequent directories by name or path. Enter opens the selection. |
 | J | Jump to an absolute, relative or ~/ path. Use arrows and Tab to complete directories. |
 | F | Search file contents with ripgrep (`rg`), using smart-case regexes |
 | v / [ / ] | Toggle preview / shrink or grow the file list |
@@ -63,7 +66,8 @@ TFE watches both open panes for changes in their immediate directories and keeps
 | R | Preview a bulk rename on marked files. Enter applies it. |
 | a | Browse ZIP, tar, tar.gz or tgz. Type to filter. Enter extracts all, Ctrl+X extracts the highlighted entry. |
 | X | Cancel the running operation |
-| u | Undo the last supported file operation |
+| u | Undo the most recent supported operation. Repeat to go further back. |
+| U | Forget the newest undo entry after confirmation. Files stay in place. |
 | ! | Start a shell in the selected directory or current folder. Run `exit` to return. |
 | V | Show a full image with Kitty's kitten icat, iTerm2's imgcat or chafa. Press Enter to return. |
 | `↑`/`k`, `↓`/`j`, `pgup`, `pgdown`, `g`, `G` | move |
@@ -89,12 +93,10 @@ TFE watches both open panes for changes in their immediate directories and keeps
 | `.` | show/hide hidden files |
 | `q`/`ctrl+q` | quit |
 
-The built-in editor is meant for quick edits: it doesn't open files above 2 MB or 9000 lines,
-and it shows tabs as 4 spaces. Lines you don't touch are saved exactly as they were,
-saving goes through a temporary file, and it warns you if the file changed on disk while you were editing.
+The built-in editor accepts files up to 2 MB and 9,000 lines. Tabs display as four spaces. It tracks indentation and line endings per line and preserves tabs in unchanged portions of edited lines. It warns before overwriting external changes.
 
 Copy, cut and delete work on the marked files, or the one under the cursor when nothing is marked.
-Name searches match letters in order, so `dvw` finds `default_view.go`. Recursive results are limited to 500. The status line shows item count, selected file sizes (excluding directory contents) and available disk space. Git status indicators use Git's short codes.
+Name searches match letters in order, so `dvw` finds `default_view.go`. Recursive results are limited to 500. The status line shows item count, selected file sizes (excluding directory contents) and available disk space. Git status uses two columns. The first shows staged changes and the second shows working tree changes. Untracked files show `??`.
 
 The theme picker updates code, Markdown, folder and Git diff previews live. Image thumbnails retain their original colors. PNG, GIF and JPEG files up to 16 megapixels get true-color block thumbnails. Dual panes replace the preview. Press `v` or `z` to return to a preview. Below 60 columns only the focused list is visible.
 
@@ -102,9 +104,11 @@ The theme picker updates code, Markdown, folder and Git diff previews live. Imag
 
 - For bulk rename, type `old=>new` to replace text, or `{n}-{name}` to number files in path order. Review the proposed names before pressing Enter. Duplicate or occupied destinations are rejected.
 - On a paste conflict use **o** to overwrite, **s** to skip or **r** to generate a free name. Uppercase applies to all remaining conflicts. Esc cancels the plan. Overwrite keeps the old destination beside the new one with a `.tfe-backup` suffix. Remove backups manually when you no longer need them.
-- Undo is one level deep and lasts for the session. It covers creation, rename, copy, move, extraction and permission changes. Undoing creation, copy or extraction moves the result to the system trash. TFE checks the top-level item's identity and metadata before undo. Changes inside a directory may go undetected. Linux and other freedesktop systems also support undoing trash. On Windows or macOS restore from the Recycle Bin or Trash. Permanent deletion and editor saves have no file-operation undo.
+- Copies report bytes transferred without scanning the source tree first. Moves across filesystems compare file contents and link targets before deleting the source. If verification fails, inspect both paths before retrying.
+- TFE saves up to 50 undo batches and directory visit counts in `history.json` beside your bookmarks on normal exit. This file contains local paths. Delete it while TFE is closed to reset history. The last session to exit writes the history.
+- Undo checks the recorded paths, identities, permissions, sizes and modification times throughout the tree. Changes that preserve all these properties can go undetected. If a changed item blocks undo, use `U` to forget that batch. Undo covers creation, rename, copy, move, extraction and permission changes. Undoing creation, copy or extraction moves the result to the system trash. Linux and other freedesktop systems also support undoing trash. On Windows or macOS restore from the Recycle Bin or Trash. Permanent deletion and editor saves have no file-operation undo.
 - Cancellation stops copying and extraction during streaming. Deletion and system trash operations stop between selected items. Completed items remain in place.
-- Archives extract to a fresh sibling directory. Links, special files and paths outside the destination are rejected. Extracted files are private and non-executable.
+- Archives extract to a fresh sibling directory. The extraction budget uses the smaller of the configured byte limit and reported available space. Failed extractions remove partial output. Links, special files and paths outside the destination are rejected. Extracted files are private and non-executable.
 
 ## Configuration
 
@@ -119,6 +123,8 @@ See [config.example.json](./config.example.json). Only your user config can defi
 | Keybinds | true | Show the shortcut footer |
 | ShowHidden | true | Include hidden entries |
 | Theme | harbor | `harbor` (blue), `fern` (green), `clay` (terracotta), and `iris` (violet) adapt to light and dark terminals. Choose `terminal` for ANSI colors, `mono` for monochrome UI, or a custom accent like `#89b4fa` or `6`. |
+| MaxExtractBytes | 4294967296 | Maximum total extracted bytes per operation (4 GiB) |
+| MaxExtractEntries | 100000 | Maximum entries per listing or extraction |
 | Git | true | Display Git status when Git is installed |
 | Ignore | false | Use Git to hide ignored paths in repositories. Controls ripgrep ignore handling too. |
 | Columns | false | Include sizes and modification dates when space allows |
@@ -130,7 +136,13 @@ Commands run in the current folder without shell expansion. Choose interactive p
 ## Project layout
 
 - `main.go` starts the CLI and passes in the build version.
-- `internal/app` contains the Bubble Tea model, views, navigation, previews and file operations.
+- `internal/app` handles Bubble Tea state, key and mouse events, views, navigation and operation scheduling.
+- `internal/filesystem` copies, moves and verifies files and directory trees.
+- `internal/operations` captures and validates undo records.
+- `internal/archive` reads ZIP and TAR archives and enforces extraction budgets.
+- `internal/editor` preserves whitespace and line endings.
+- `internal/preview` handles bounded text reads and binary detection.
+- `internal/config` reads settings and user-defined commands.
 - `internal/platform` handles OS-specific disk space, hidden files and cross-device errors.
 - `internal/icons` maps file and folder names to icons.
 - `internal/display` formats file sizes for both the UI and disk space reports.
