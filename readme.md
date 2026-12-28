@@ -113,3 +113,13 @@ See [config.example.json](./config.example.json). Only your user config can defi
 | Commands | {} | Map a normal-mode key to an executable and argument array. Arguments support `{path}` and `{dir}`. |
 
 Commands run in the current folder without shell expansion. Choose interactive programs or pagers to keep their output visible until you exit.
+
+## Project layout
+
+- `main.go` starts the CLI and passes in the build version.
+- `internal/app` contains the Bubble Tea model, views, navigation, previews and file operations.
+- `internal/platform` handles OS-specific disk space, hidden files and cross-device errors.
+- `internal/icons` maps file and folder names to icons.
+- `internal/display` formats file sizes for both the UI and disk space reports.
+
+Run `make test` or `go test ./...` from the repository root to test all packages.
