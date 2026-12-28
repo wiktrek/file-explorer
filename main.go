@@ -609,11 +609,3 @@ func (m model) View() string {
 		helpView(m),
 	)
 }
-
-func main() {
-	p := tea.NewProgram(initialModel(loadConfig()), tea.WithAltScreen(), tea.WithOutput(output))
-	if _, err := p.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Alas, there's been an error: %v\n", err)
-		os.Exit(1)
-	}
-}
