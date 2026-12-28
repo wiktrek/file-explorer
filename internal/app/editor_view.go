@@ -13,12 +13,13 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/wiktrek/file-explorer/internal/display"
+	"github.com/wiktrek/file-explorer/internal/editor"
 )
 
 // the textarea can't hold more lines than this, anything above would be lost on save
 const maxEditorLines = 9000
 
-const tabWidth = 4
+const tabWidth = editor.TabWidth
 
 func newEditor() textarea.Model {
 	ta := textarea.New()
@@ -31,60 +32,17 @@ func newEditor() textarea.Model {
 	return ta
 }
 
-// editorFile remembers how the file looked on disk so saving doesn't change it
-// more than the user did. The textarea can't show tabs or \r, so tabs are
-// shown as spaces and put back on save.
 type editorFile struct {
-	crlf bool
-	// tabs means the file indents with tabs, used for lines the user changed
-	tabs bool
-	// original maps each line as shown in the editor to the lines it came from
-	original map[string][]string
-	// modTime and size spot changes made outside TFE while editing
+	editor.Format
 	modTime time.Time
 	size    int64
 }
 
-func expandTabs(s string) string {
-	return strings.ReplaceAll(s, "\t", strings.Repeat(" ", tabWidth))
-}
-
 func newEditorFile(text string, info os.FileInfo) editorFile {
-	f := editorFile{
-		crlf:     strings.Contains(text, "\r\n"),
-		tabs:     strings.HasPrefix(text, "\t") || strings.Contains(text, "\n\t"),
-		original: map[string][]string{},
-		modTime:  info.ModTime(),
-		size:     info.Size(),
-	}
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		shown := expandTabs(line)
-		f.original[shown] = append(f.original[shown], line)
-	}
-	return f
+	return editorFile{editor.New(text), info.ModTime(), info.Size()}
 }
-
-// restore turns the editor's text back into what goes on disk. Lines that
-// look like a line from the file get that line back, with its own tabs.
-// Only lines the user changed get their indentation guessed.
-func (f editorFile) restore(text string) string {
-	used := map[string]int{}
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if orig := f.original[line]; used[line] < len(orig) {
-			lines[i] = orig[used[line]]
-			used[line]++
-		} else if f.tabs {
-			lines[i] = indentWithTabs(line)
-		}
-	}
-	text = strings.Join(lines, "\n")
-	if f.crlf {
-		text = strings.ReplaceAll(text, "\n", "\r\n")
-	}
-	return text
-}
-
+func (f editorFile) restore(text string) string { return f.Restore(text) }
+func expandTabs(s string) string                { return editor.Expand(s) }
 func (m *model) openEditor(path string) tea.Cmd {
 	text, isText, size, err := readText(path, maxEditorBytes+1)
 	switch {
@@ -154,13 +112,7 @@ func (m *model) saveEditor() error {
 	return nil
 }
 
-// indentWithTabs turns leading groups of spaces back into tabs
-func indentWithTabs(line string) string {
-	trimmed := strings.TrimLeft(line, " ")
-	spaces := len(line) - len(trimmed)
-	return strings.Repeat("\t", spaces/tabWidth) + strings.Repeat(" ", spaces%tabWidth) + trimmed
-}
-
+func indentWithTabs(s string) string { return editor.Indent(s) }
 func (m model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+s":
