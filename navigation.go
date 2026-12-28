@@ -139,6 +139,11 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 		return m.execute(args, path, m.currentDir), true
 	}
 	switch k {
+	case "T":
+		m.panel = "T"
+		m.scroll = max(0, slices.Index(themeNames, m.config.Theme))
+		applyTheme(themeNames[m.scroll])
+		m.fixOffset()
 	case "|":
 		if m.other == nil {
 			l := m.here()
@@ -264,6 +269,7 @@ func (m model) execute(args []string, path, dir string) tea.Cmd {
 }
 
 var moreKeys = []keybind{
+	{"T", "choose theme"},
 	{":", "command palette"}, {"|", "toggle dual panes"}, {"ctrl+w", "switch pane"}, {"z", "Git diff preview"},
 	{"↑ ↓ / j k", "move · g G first/last · pgup pgdown scroll"},
 	{"ctrl+a", "mark all"},
@@ -385,6 +391,10 @@ func (m model) panelView() string {
 func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	panel := m.panel
+	if panel == "T" {
+		m.themeKey(key)
+		return *m, nil
+	}
 	if key == "esc" {
 		m.panel = ""
 		m.pending = nil
@@ -490,7 +500,7 @@ func (m model) actions() []keybind {
 	}
 	for _, b := range moreKeys {
 		switch b.keys {
-		case "ctrl+a", "J", "F", "!", "X", "u", "R", "P", "a", "V", "?":
+		case "T", "ctrl+a", "J", "F", "!", "X", "u", "R", "P", "a", "V", "?":
 			actions = append(actions, b)
 		}
 	}

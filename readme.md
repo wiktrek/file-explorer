@@ -33,6 +33,7 @@ TFE watches both open panes for changes in their immediate directories and keeps
 
 | Keys | Action |
 | --- | --- |
+| T | Preview themes with arrows or j/k. Enter saves the choice to your user config, Esc restores the previous colors. |
 | `:` | Fuzzy-search commands, including configured commands. Use arrows to select and Enter to run. |
 | `\|` / Ctrl+W | Toggle dual panes / switch focus. Use `y` or `m`, switch panes, then `p` to copy or move. |
 | z | Toggle Git diff preview against HEAD for the selected file or folder. Includes staged and unstaged changes together, excludes untracked files. |
@@ -104,7 +105,7 @@ See [config.example.json](./config.example.json). Only your user config can defi
 | HidePath | false | Hide the header path |
 | Keybinds | true | Show the shortcut footer |
 | ShowHidden | true | Include hidden entries |
-| Theme | terminal | Terminal palette, `mono` for subdued styling, or an accent such as `#89b4fa` or `6` |
+| Theme | harbor | `harbor` (blue), `fern` (green), `clay` (terracotta), and `iris` (violet) adapt to light and dark terminals. Choose `terminal` for ANSI colors, `mono` for monochrome UI, or a custom accent like `#89b4fa` or `6`. |
 | Git | true | Display Git status when Git is installed |
 | Ignore | false | Use Git to hide ignored paths in repositories. Controls ripgrep ignore handling too. |
 | Columns | false | Include sizes and modification dates when space allows |

@@ -9,24 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var (
-	borderColor   = lipgloss.Color("8")
-	accentColor   = lipgloss.Color("12")
-	paneStyle     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(borderColor).Padding(0, 1)
-	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(accentColor).Padding(0, 1)
-	dirStyle      = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
-	cursorStyle   = lipgloss.NewStyle().Reverse(true)
-	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	errorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
-	infoStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-	labelStyle    = lipgloss.NewStyle().Bold(true).Foreground(accentColor)
-	buttonStyle   = lipgloss.NewStyle().Padding(0, 1)
-	activeButton  = buttonStyle.Reverse(true)
-	clipCutStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("11"))
-	clipCopyStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-	markStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("13")).Bold(true)
-)
-
 // paneHeight is the outer height (with borders) of the list and preview panes
 func (m model) paneHeight() int {
 	// header + prompt line + help
@@ -157,15 +139,20 @@ func listView(m model, width, height int) string {
 		if marked {
 			gutter = "●"
 		}
-		if tag := m.git[file.path]; tag != "" {
-			gutter += tag + " "
+		if m.config.Git || len(m.git) > 0 {
+			tag := m.git[file.path]
+			field := fmt.Sprintf("%-2s", tag)
+			if i != m.cursor && tag != "" {
+				field = gitStyle(tag).Render(field)
+			}
+			gutter += field + " "
 		}
 		suffix := ""
 		if m.config.Columns && width >= 32 && !file.modTime.IsZero() {
 			suffix = fmt.Sprintf(" %9s %s", formatSize(file.size), file.modTime.Format("2006-01-02"))
 		}
 		room := width - ansi.StringWidth(suffix)
-		row := ansi.Truncate(gutter+file.icon+" "+sanitizeLine(name), room, "…")
+		row := ansi.Truncate(gutter+file.icon+strings.Repeat(" ", max(1, 2-ansi.StringWidth(file.icon)))+sanitizeLine(name), room, "…")
 		if suffix != "" {
 			row += strings.Repeat(" ", max(0, room-ansi.StringWidth(row))) + suffix
 		}
@@ -184,6 +171,9 @@ func listView(m model, width, height int) string {
 
 // promptView is the line under the panes: inputs, questions and status messages
 func promptView(m model) string {
+	if m.panel == "T" {
+		return m.themeBar()
+	}
 	var s string
 	switch m.viewState {
 	case viewConfirmDelete:
@@ -242,12 +232,15 @@ func promptView(m model) string {
 }
 
 func helpView(m model) string {
+	if m.panel == "T" {
+		return dimStyle.Render(ansi.Truncate("← → preview · enter save · esc cancel", m.width, "…"))
+	}
 	if !m.config.keybinds {
 		return ""
 	}
 	var lines []string
 	line := ""
-	for _, k := range append([]keybind{{"?", "help"}, {":", "commands"}}, keybinds[:6]...) {
+	for _, k := range append([]keybind{{"?", "help"}, {":", "commands"}, {"T", "theme"}}, keybinds[:6]...) {
 		item := k.keys + " " + k.description
 		if line != "" && ansi.StringWidth(line+" · "+item) > m.width {
 			lines = append(lines, line)

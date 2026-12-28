@@ -3,7 +3,7 @@
     "HidePath": false,
     "Keybinds": true,
     "ShowHidden": true,
-    "Theme": "terminal",
+    "Theme": "harbor",
     "Git": true,
     "Ignore": false,
     "Columns": false,

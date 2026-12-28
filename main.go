@@ -668,7 +668,7 @@ func (m model) View() string {
 	if m.viewState == viewEditor {
 		return editorView(m)
 	}
-	if m.panel != "" {
+	if m.panel != "" && m.panel != "T" {
 		return m.panelView()
 	}
 	return lipgloss.JoinVertical(lipgloss.Left,

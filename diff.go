@@ -46,18 +46,22 @@ func diffPreview(path string) *preview {
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = sanitizeLine(line)
-		switch {
-		case strings.HasPrefix(line, "+"):
-			line = infoStyle.Render(line)
-		case strings.HasPrefix(line, "-"):
-			line = errorStyle.Render(line)
-		case strings.HasPrefix(line, "@@"):
-			line = labelStyle.Render(line)
-		}
 		p.highlighted = append(p.highlighted, line)
 	}
 	if truncated {
 		p.highlighted = append(p.highlighted, "…")
 	}
 	return p
+}
+
+func colorDiffLine(line string) string {
+	switch {
+	case strings.HasPrefix(line, "+"):
+		line = infoStyle.Render(line)
+	case strings.HasPrefix(line, "-"):
+		line = errorStyle.Render(line)
+	case strings.HasPrefix(line, "@@"):
+		line = labelStyle.Render(line)
+	}
+	return line
 }

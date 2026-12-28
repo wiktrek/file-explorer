@@ -9,28 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/charmbracelet/lipgloss"
 )
-
-func applyTheme(theme string) {
-	switch theme {
-	case "mono":
-		titleStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
-		dirStyle = lipgloss.NewStyle().Bold(true)
-		labelStyle = dirStyle
-		dimStyle = lipgloss.NewStyle().Faint(true)
-		paneStyle = paneStyle.UnsetBorderForeground()
-	case "", "terminal":
-		return
-	default:
-		c := lipgloss.Color(theme)
-		titleStyle = titleStyle.Background(c)
-		dirStyle = dirStyle.Foreground(c)
-		labelStyle = labelStyle.Foreground(c)
-		paneStyle = paneStyle.BorderForeground(c)
-	}
-}
 
 func gitOutput(dir string, args ...string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

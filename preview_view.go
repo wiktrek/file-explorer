@@ -152,6 +152,9 @@ func previewView(m model, width, height int) string {
 		lines = append(lines, dimStyle.Render("empty file"))
 	case p.highlighted != nil:
 		for _, line := range p.highlighted {
+			if m.diff {
+				line = colorDiffLine(line)
+			}
 			lines = append(lines, ansi.Truncate(line, width, "…"))
 			if len(lines) > height {
 				break

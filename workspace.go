@@ -146,10 +146,14 @@ func (m model) saveSession(path string) error {
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	return writePrivate(path, data)
+}
+
+func writePrivate(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".session-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".tfe-*")
 	if err != nil {
 		return err
 	}
