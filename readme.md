@@ -1,52 +1,49 @@
-# TFE - Terminal File Explorer
-## TFE is my take on file explorers it works in a terminal
-> [!WARNING]
-> TFE is still in early development. Please use it only if you know what you are doing and in a safe environment.  
+# TFE · Terminal File Explorer
 
-![](./assets/default.png)
-# What I want to add in the future:
-- smb
-# Things I already added
-- reading files
-- moving files to the trash (macOS Trash, freedesktop trash on Linux, Recycle Bin on Windows) or deleting them for good
-- marking several files to copy, move or delete together
-- sorting by name, size or modified date
-- opening files with their default app
-- file details in the preview (size, date, permissions, symlink target)
-- copy/move/delete run in the background with progress
-- modifying files (open `$EDITOR`)
-- editor inside file-explorer (`e`)
-- renaming files
-- creating files and folders
-- moving files
-- clipboard (copy/cut and paste, folders too)
-- copy path to the system clipboard
-- icons
-- copying files
-- searching files
-- searching multiple folders (`ctrl+f`, or `tab` while searching)
-- previewing text files (with syntax highlighting)
-- previewing folders
-- hidden files toggle
-# Installation
-### For now you need to clone the repository and run it yourself using
-```bash
-go run .
+Browse directories in tabs, search names or file contents, preview files, and edit text in your terminal. Press **?** for searchable shortcuts.
+
+## Install
+
+With Go 1.24.2 or newer and Make, run the following from the repository.
+
+```sh
+make install
+tfe ~/Downloads
 ```
-# Config
-TFE reads `config.json` from the current folder, or from your config folder
-(`~/.config/tfe/config.json` on Linux, `~/Library/Application Support/tfe/config.json` on macOS,
-`%AppData%\tfe\config.json` on Windows). See [config.example.json](./config.example.json).
 
-| Option | Default | |
-| --- | --- | --- |
-| `DefaultPath` | current folder | where TFE starts |
-| `HidePath` | `false` | hide the current path in the header |
-| `Keybinds` | `true` | show the keybinds at the bottom |
-| `ShowHidden` | `true` | show dotfiles (toggle with `.`) |
-# Keybinds
-| Key | |
+The default destination is `~/.local/bin/tfe`. Add that directory to your PATH if needed, or set `make install PREFIX=/your/prefix`. To build without Make, use `go build -o tfe .` (Windows uses `go build -o tfe.exe .`). Running `go install .` installs the binary as `file-explorer` in your Go bin directory.
+
+Run `make uninstall` from the repository to remove the installed binary. If you used a custom prefix, use the same one with `make uninstall PREFIX=/your/prefix`. Your settings and bookmarks are preserved.
+
+```text
+tfe [options] [directory]
+tfe --help
+tfe --version
+tfe --cwd-file FILE [directory]
+```
+
+A directory argument overrides DefaultPath. For Bash or Zsh, run `source ./shell.sh` from this checkout and use `tfecd` to change your shell's directory on exit. To keep the function, source the script by absolute path in your shell startup file. Plain `tfe` leaves your shell in place.
+
+## Shortcuts
+
+| Keys | Action |
 | --- | --- |
+| ? | Filter shortcuts by typing. Scroll with arrows or Page Up and Page Down. Esc closes panels. |
+| Alt+Left / Alt+Right | Go back / forward |
+| B / b | Toggle a persistent bookmark / choose a bookmark |
+| t / w | Duplicate the current directory in a tab / close tab |
+| Tab / Shift+Tab | Next / previous tab. Each tab remembers its directory, cursor and navigation history. |
+| J | Jump to an absolute, relative or ~/ path. Use arrows and Tab to complete directories. |
+| F | Search file contents with ripgrep (`rg`), using smart-case regexes |
+| v / [ / ] | Toggle preview / shrink or grow the file list |
+| i / I | Toggle size and date columns / Git ignore rules |
+| P | Inspect properties and edit octal permissions, e.g. 644. OS restrictions apply. |
+| R | Preview a bulk rename on marked files. Enter applies it. |
+| a | Browse ZIP, tar, tar.gz or tgz. Type to filter. Enter extracts all, Ctrl+X extracts the highlighted entry. |
+| X | Cancel the running operation |
+| u | Undo the last supported file operation |
+| ! | Start a shell in the selected directory or current folder. Run `exit` to return. |
+| V | Show a full image with Kitty's kitten icat, iTerm2's imgcat or chafa. Press Enter to return. |
 | `↑`/`k`, `↓`/`j`, `pgup`, `pgdown`, `g`, `G` | move |
 | `enter` | open folder / open text in `$EDITOR`, other files with their default app |
 | `esc`/`backspace`/`h` | clear search or go up (`esc` clears marks first) |
@@ -75,7 +72,35 @@ and it shows tabs as 4 spaces. Lines you don't touch are saved exactly as they w
 saving goes through a temporary file, and it warns you if the file changed on disk while you were editing.
 
 Copy, cut and delete work on the marked files, or the one under the cursor when nothing is marked.
-# Known bugs
-- none that I know of right now
+Name searches match letters in order, so `dvw` finds `default_view.go`. Recursive results are limited to 500. The status line shows item count, selected file sizes (excluding directory contents) and available disk space. Git status indicators use Git's short codes.
 
-Yes I know that I'm bad at naming things
+Markdown and syntax-highlighted text render in the preview pane. PNG, GIF and JPEG files up to 16 megapixels get true-color block thumbnails. The preview hides below 60 terminal columns.
+
+## File operations
+
+- For bulk rename, type `old=>new` to replace text, or `{n}-{name}` to number files in path order. Review the proposed names before pressing Enter. Duplicate or occupied destinations are rejected.
+- On a paste conflict use **o** to overwrite, **s** to skip or **r** to generate a free name. Uppercase applies to all remaining conflicts. Esc cancels the plan. Overwrite keeps the old destination beside the new one with a `.tfe-backup` suffix. Remove backups manually when you no longer need them.
+- Undo is one level deep and lasts for the session. It covers creation, rename, copy, move, extraction and permission changes. Undoing creation, copy or extraction moves the result to the system trash. TFE checks the top-level item's identity and metadata before undo. Changes inside a directory may go undetected. Linux and other freedesktop systems also support undoing trash. On Windows or macOS restore from the Recycle Bin or Trash. Permanent deletion and editor saves have no file-operation undo.
+- Cancellation stops copying and extraction during streaming. Deletion and system trash operations stop between selected items. Completed items remain in place.
+- Archives extract to a fresh sibling directory. Links, special files and paths outside the destination are rejected. Extracted files are private and non-executable.
+
+## Configuration
+
+TFE reads `config.json` in the launch directory first, then the user configuration if no local file exists. User config lives in `~/.config/tfe/config.json` on Linux, `~/Library/Application Support/tfe/config.json` on macOS and `%AppData%\tfe\config.json` on Windows. Bookmarks live in `bookmarks.json` alongside the user config.
+
+See [config.example.json](./config.example.json). Only your user config can define key bindings and commands.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| DefaultPath | current directory | Initial folder |
+| HidePath | false | Hide the header path |
+| Keybinds | true | Show the shortcut footer |
+| ShowHidden | true | Include hidden entries |
+| Theme | terminal | Terminal palette, `mono` for subdued styling, or an accent such as `#89b4fa` or `6` |
+| Git | true | Display Git status when Git is installed |
+| Ignore | false | Use Git to hide ignored paths in repositories. Controls ripgrep ignore handling too. |
+| Columns | false | Include sizes and modification dates when space allows |
+| Bindings | {} | Map a normal-mode key to another key, e.g. `{"ctrl+t":"t"}` |
+| Commands | {} | Map a normal-mode key to an executable and argument array. Arguments support `{path}` and `{dir}`. |
+
+Commands run in the current folder without shell expansion. Choose interactive programs or pagers to keep their output visible until you exit.
