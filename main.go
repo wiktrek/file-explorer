@@ -41,13 +41,25 @@ func initialModel(config Config) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.SetWindowTitle("TFE")
+	return tea.Batch(tea.SetWindowTitle("TFE"), waitChange(m.watcher))
 }
 
 // Update handles msg, then starts loading the preview if the selection changed
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	nm := next.(model)
+	if nm.dirty && nm.viewState == viewDefault && nm.panel == "" && nm.op == nil && !nm.recursive {
+		nm.dirty = false
+		refresh := nm.refresh(nm.selectedName())
+		nm.reloadOther()
+		cmd = tea.Batch(cmd, refresh)
+	}
+	if nm.currentDir != m.currentDir || nm.other != m.other || nm.gitGen != m.gitGen {
+		nm.syncWatches()
+	}
+	if nm.other != nil && nm.listOptions() != m.listOptions() {
+		nm.reloadOther()
+	}
 	if nm.config.Git && nm.gitStarted != nm.gitGen {
 		nm.gitStarted = nm.gitGen
 		gen, dir := nm.gitGen, nm.currentDir
@@ -61,6 +73,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case changedMsg:
+		m.dirty = true
+		return m, waitChange(m.watcher)
 	case gitMsg:
 		if msg.gen == m.gitGen {
 			m.git = msg.tags
@@ -151,6 +166,9 @@ func (m model) updateDefault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if alt := m.config.Bindings[key]; alt != "" {
 		key = alt
 	}
+	return m.runAction(key)
+}
+func (m model) runAction(key string) (tea.Model, tea.Cmd) {
 	if key != "q" && key != "ctrl+q" {
 		m.quitArmed = false
 	}
@@ -496,6 +514,7 @@ func (m *model) loadDir(dir string) {
 		m.forward = nil
 	}
 	m.currentDir = dir
+	m.clearPreviews()
 	m.metadata()
 	m.files = files
 	m.cursor = 0

@@ -17,6 +17,7 @@ Run `make uninstall` from the repository to remove the installed binary. If you 
 
 ```text
 tfe [options] [directory]
+tfe --restore
 tfe --help
 tfe --version
 tfe --cwd-file FILE [directory]
@@ -24,10 +25,17 @@ tfe --cwd-file FILE [directory]
 
 A directory argument overrides DefaultPath. For Bash or Zsh, run `source ./shell.sh` from this checkout and use `tfecd` to change your shell's directory on exit. To keep the function, source the script by absolute path in your shell startup file. Plain `tfe` leaves your shell in place.
 
+On normal exit TFE saves tab directories, selections, active tab, dual panes and preview settings in `session.json` beside your user bookmarks. Run `tfe --restore` to resume. Missing directories are skipped. An explicit directory takes precedence over restoration.
+
+TFE watches both open panes for changes in their immediate directories and keeps the selected name when possible. Refresh waits for dialogs, editing, operations and recursive searches to finish. Inactive tabs reload when you select them.
+
 ## Shortcuts
 
 | Keys | Action |
 | --- | --- |
+| `:` | Fuzzy-search commands, including configured commands. Use arrows to select and Enter to run. |
+| `\|` / Ctrl+W | Toggle dual panes / switch focus. Use `y` or `m`, switch panes, then `p` to copy or move. |
+| z | Toggle Git diff preview against HEAD for the selected file or folder. Includes staged and unstaged changes together, excludes untracked files. |
 | ? | Filter shortcuts by typing. Scroll with arrows or Page Up and Page Down. Esc closes panels. |
 | Alt+Left / Alt+Right | Go back / forward |
 | B / b | Toggle a persistent bookmark / choose a bookmark |
@@ -74,7 +82,7 @@ saving goes through a temporary file, and it warns you if the file changed on di
 Copy, cut and delete work on the marked files, or the one under the cursor when nothing is marked.
 Name searches match letters in order, so `dvw` finds `default_view.go`. Recursive results are limited to 500. The status line shows item count, selected file sizes (excluding directory contents) and available disk space. Git status indicators use Git's short codes.
 
-Markdown and syntax-highlighted text render in the preview pane. PNG, GIF and JPEG files up to 16 megapixels get true-color block thumbnails. The preview hides below 60 terminal columns.
+Markdown and syntax-highlighted text render in the preview pane. PNG, GIF and JPEG files up to 16 megapixels get true-color block thumbnails. Dual panes replace the preview. Press `v` or `z` to return to a preview. Below 60 columns only the focused list is visible.
 
 ## File operations
 

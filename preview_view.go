@@ -63,7 +63,7 @@ func loadPreview(path string, opts listOptions, dims ...int) *preview {
 
 // previewCmd loads the preview for the selected file unless it's cached or on its way
 func (m *model) previewCmd() tea.Cmd {
-	if m.viewState == viewEditor {
+	if m.viewState == viewEditor || m.other != nil {
 		return nil
 	}
 	if _, w := m.paneWidths(); w == 0 {
@@ -81,7 +81,11 @@ func (m *model) previewCmd() tea.Cmd {
 	_, w := m.paneWidths()
 	h := m.paneHeight()
 	gen, opts := m.previewGen, m.listOptions()
+	diff := m.diff
 	return func() tea.Msg {
+		if diff {
+			return previewMsg{gen: gen, p: diffPreview(path)}
+		}
 		return previewMsg{gen: gen, p: loadPreview(path, opts, max(1, w-4), max(1, h-6))}
 	}
 }

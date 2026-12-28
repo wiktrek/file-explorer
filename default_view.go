@@ -39,15 +39,27 @@ func (m model) listHeight() int {
 }
 
 func (m model) paneWidths() (list, preview int) {
-	if m.noPreview || m.width < 60 {
+	if (m.noPreview && m.other == nil) || m.width < 60 {
 		return m.width, 0
 	}
 	list = min(m.width-24, max(26, m.width*m.split/100))
+	if m.other != nil && m.right {
+		return m.width - list, list
+	}
 	return list, m.width - list
 }
 
 func headerView(m model) string {
 	title := titleStyle.Render("TFE")
+	if m.other != nil {
+		if m.right {
+			title += " R"
+		} else {
+			title += " L"
+		}
+	} else if m.diff && !m.noPreview {
+		title += " Δ Git"
+	}
 	if len(m.tabs) > 0 {
 		title += fmt.Sprintf(" %d/%d", m.tab+1, len(m.tabs)+1)
 	}
@@ -87,9 +99,35 @@ func headerView(m model) string {
 func (m model) panesView() string {
 	listW, previewW := m.paneWidths()
 	h := m.paneHeight()
-	list := paneStyle.Width(listW - 2).Height(h - 2).Render(listView(m, listW-4, h-2))
+	style := paneStyle
+	if m.other != nil {
+		style = style.BorderForeground(accentColor)
+	}
+	list := style.Width(listW - 2).Height(h - 2).Render(listView(m, listW-4, h-2))
 	if previewW == 0 {
 		return list
+	}
+	if m.other != nil {
+		passive := m
+		passive.currentDir, passive.files, passive.git = m.other.dir, m.otherFiles, nil
+		passive.cursor, passive.offset = 0, 0
+		passive.search = ""
+		passive.selectName(m.other.name)
+		passive.fixOffset()
+		passive.cursor = -1
+		label := "Inactive"
+		if !m.config.hidePath {
+			label = sanitizeLine(passive.currentDir)
+		}
+		body := dimStyle.Render(ansi.TruncateLeft(label, max(0, ansi.StringWidth(label)-previewW+5), "…"))
+		if h > 3 {
+			body += "\n" + listView(passive, previewW-4, h-3)
+		}
+		other := paneStyle.Width(previewW - 2).Height(h - 2).Render(body)
+		if m.right {
+			return lipgloss.JoinHorizontal(lipgloss.Top, other, list)
+		}
+		return lipgloss.JoinHorizontal(lipgloss.Top, list, other)
 	}
 	preview := paneStyle.Width(previewW - 2).Height(h - 2).Render(previewView(m, previewW-4, h-2))
 	return lipgloss.JoinHorizontal(lipgloss.Top, list, preview)
@@ -209,7 +247,7 @@ func helpView(m model) string {
 	}
 	var lines []string
 	line := ""
-	for _, k := range append([]keybind{{"?", "help"}}, keybinds[:6]...) {
+	for _, k := range append([]keybind{{"?", "help"}, {":", "commands"}}, keybinds[:6]...) {
 		item := k.keys + " " + k.description
 		if line != "" && ansi.StringWidth(line+" · "+item) > m.width {
 			lines = append(lines, line)

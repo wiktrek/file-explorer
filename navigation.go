@@ -20,6 +20,7 @@ type location struct {
 	back, forward []string
 }
 type extras struct {
+	workspace
 	back, forward, bookmarks   []string
 	travel, content, noPreview bool
 	tabs                       []location // inactive tabs in display order
@@ -138,6 +139,23 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 		return m.execute(args, path, m.currentDir), true
 	}
 	switch k {
+	case "|":
+		if m.other == nil {
+			l := m.here()
+			l.back = nil
+			l.forward = nil
+			m.other = &l
+			m.reloadOther()
+		} else {
+			m.closeOther()
+		}
+	case "ctrl+w":
+		m.focusOther()
+	case "z":
+		m.diff = !m.diff
+		m.noPreview = false
+		m.closeOther()
+		m.clearPreviews()
 	case "alt+left":
 		m.history(&m.back, &m.forward)
 	case "alt+right":
@@ -157,14 +175,19 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 		}
 	case "B":
 		m.bookmark()
-	case "b", "?", "J":
+	case "b", "?", "J", ":":
 		return m.prompt(k, ""), true
 	case "F":
 		cmd := m.startSearch(true)
 		m.content = true
 		return cmd, true
 	case "v":
-		m.noPreview = !m.noPreview
+		if m.other != nil {
+			m.closeOther()
+			m.noPreview = false
+		} else {
+			m.noPreview = !m.noPreview
+		}
 	case "[", "]":
 		m.clearPreviews()
 		if k == "[" {
@@ -241,6 +264,7 @@ func (m model) execute(args []string, path, dir string) tea.Cmd {
 }
 
 var moreKeys = []keybind{
+	{":", "command palette"}, {"|", "toggle dual panes"}, {"ctrl+w", "switch pane"}, {"z", "Git diff preview"},
 	{"↑ ↓ / j k", "move · g G first/last · pgup pgdown scroll"},
 	{"ctrl+a", "mark all"},
 	{"alt+left/right", "directory history"},
@@ -269,6 +293,15 @@ func (m model) panelRows() []string {
 	var rows []string
 	q := m.input.Value()
 	switch m.panel {
+	case ":":
+		for _, b := range m.actions() {
+			key := b.keys
+			if key == " " {
+				key = "space"
+			}
+			rows = append(rows, fmt.Sprintf("%-14s %s", key, b.description))
+		}
+		return rows
 	case "?":
 		for _, b := range append(slices.Clone(keybinds), moreKeys...) {
 			rows = append(rows, fmt.Sprintf("%-19s %s", b.keys, b.description))
@@ -331,7 +364,7 @@ func (m model) expand(p string) string {
 }
 
 func (m model) panelView() string {
-	title := map[string]string{"?": "Search shortcuts", "b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
+	title := map[string]string{":": "Commands · enter runs selection", "?": "Search shortcuts", "b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
 	lines := []string{titleStyle.Render(title) + "  esc close", m.input.View()}
 	rows := m.panelRows()
 	h := max(1, m.height-3)
@@ -389,6 +422,12 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Blur()
 		var cmd tea.Cmd
 		switch panel {
+		case ":":
+			if choice != "" {
+				action := m.actions()[m.scroll]
+				m.input.SetValue("")
+				return m.runAction(action.keys)
+			}
 		case "b":
 			if choice != "" {
 				m.loadDir(choice)
@@ -425,4 +464,46 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return *m, cmd
 	}
 	return *m, nil
+}
+
+// Keep palette entries tied to the same actions used by normal-mode keys.
+func (m model) actions() []keybind {
+	actions := []keybind{
+		{"|", "toggle dual panes"}, {"ctrl+w", "switch pane"}, {"z", "toggle Git diff preview"},
+		{"t", "new tab"}, {"w", "close tab"}, {"tab", "next tab"}, {"shift+tab", "previous tab"},
+		{"alt+left", "back in history"}, {"alt+right", "forward in history"},
+		{"B", "toggle bookmark"}, {"b", "jump to bookmark"}, {"v", "toggle preview"},
+		{"[", "shrink list"}, {"]", "grow list"}, {"i", "toggle size and date columns"}, {"I", "toggle Git ignore"},
+		{"S", "reverse sort"}, {"g", "first item"}, {"G", "last item"}, {"up", "move up"}, {"down", "move down"}, {"pgup", "page up"}, {"pgdown", "page down"},
+	}
+	for _, b := range keybinds {
+		switch b.keys {
+		case "space":
+			b.keys = " "
+		case "s/S":
+			b.keys = "s"
+			b.description = "sort"
+		case "f2/r", "ctrl+c/y", "ctrl+x/m", "ctrl+v/p":
+			b.keys, _, _ = strings.Cut(b.keys, "/")
+		}
+		actions = append(actions, b)
+	}
+	for _, b := range moreKeys {
+		switch b.keys {
+		case "ctrl+a", "J", "F", "!", "X", "u", "R", "P", "a", "V", "?":
+			actions = append(actions, b)
+		}
+	}
+	var custom []string
+	for k, args := range m.config.Commands {
+		if len(args) > 0 {
+			custom = append(custom, k)
+		}
+	}
+	slices.Sort(custom)
+	actions = slices.DeleteFunc(actions, func(b keybind) bool { return len(m.config.Commands[b.keys]) > 0 })
+	for _, k := range custom {
+		actions = append(actions, keybind{k, strings.Join(m.config.Commands[k], " ")})
+	}
+	return slices.DeleteFunc(actions, func(b keybind) bool { return !fuzzy(b.description+" "+b.keys, m.input.Value()) })
 }
