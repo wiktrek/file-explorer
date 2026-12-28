@@ -60,6 +60,19 @@ func TestUpdateFromGit(t *testing.T) {
 		}
 	}
 	verify()
+	if err := rollback(exe); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(exe); string(data) != "old" {
+		t.Fatal("rollback failed")
+	}
+	if err := install(repo, exe, head, false, true, true); err != nil {
+		t.Fatal(err)
+	}
+	verify()
+	if err := install(repo, exe, "local", false, false, true); err == nil {
+		t.Fatal("dirty build replaced")
+	}
 	write(source, "invalid program")
 	commit()
 	if err := run(repo, exe, head, false); err == nil {

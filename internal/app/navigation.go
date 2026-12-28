@@ -34,6 +34,7 @@ type extras struct {
 	free                       string
 	undo                       [][]change
 	visits                     map[string]int
+	shared                     historyState
 	clickPath                  string
 	clicked                    time.Time
 	pending                    *transfer
@@ -188,6 +189,9 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 	case "B":
 		m.bookmark()
 	case "Z", "b", "?", "J", ":":
+		if k == "Z" {
+			m.pruneVisits()
+		}
 		return m.prompt(k, ""), true
 	case "F":
 		cmd := m.startSearch(true)

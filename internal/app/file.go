@@ -195,6 +195,9 @@ func editorCommand(f string) *exec.Cmd {
 	}
 	// $EDITOR can contain arguments, e.g. "code --wait"
 	args := strings.Fields(editor)
+	if len(args) == 0 {
+		args = []string{"vim"}
+	}
 	return exec.Command(args[0], append(args[1:], f)...)
 }
 

@@ -20,7 +20,13 @@ Usage: tfe [options] [directory]
 Commands:
   open [directory]   Browse a folder
   restore            Resume the last session
-  update [--check]   Build and install GitHub main, or only check for updates
+  update [--check | --force]  Check, install or force a rebuild from main
+  rollback           Restore the previous executable
+  doctor             Check settings, permissions and dependencies
+  config             Open user configuration in your editor
+  history            List folders by open count
+  clean [--yes]      Clear folder counts and undo history
+  completion SHELL   Print completion script for bash, zsh or fish
   version            Print the installed version
   help [command]     Show help
 
@@ -37,6 +43,7 @@ func Run(version string) {
 	restore := flag.Bool("restore", false, "restore last session")
 	show := flag.Bool("version", false, "print TFE version")
 	upgrade := flag.Bool("update", false, "update from GitHub")
+	force := flag.Bool("force", false, "force reinstall")
 	check := flag.Bool("check", false, "check for updates")
 	cwd := flag.String("cwd-file", "", "write final directory to this file on exit")
 	flag.Usage = func() { fmt.Fprintln(flag.CommandLine.Output(), usage) }
@@ -45,6 +52,12 @@ func Run(version string) {
 	if len(args) > 0 && flag.NFlag() == 0 && os.Args[1] != "--" {
 		name := args[0]
 		switch name {
+		case "config", "doctor", "history", "rollback", "completion", "clean":
+			if err := utility(name, args[1:]); err != nil {
+				fmt.Fprintln(os.Stderr, "tfe "+name+":", err)
+				os.Exit(1)
+			}
+			return
 		case "help":
 			if len(args) > 1 && args[1] == "update" {
 				updateHelp()
@@ -69,6 +82,10 @@ func Run(version string) {
 				*show = true
 			case "update":
 				*upgrade = true
+				if len(args) == 1 && args[0] == "--force" {
+					*force = true
+					args = nil
+				}
 				if len(args) == 1 && args[0] == "--check" {
 					*check = true
 					args = nil
@@ -80,12 +97,12 @@ func Run(version string) {
 			}
 		}
 	}
-	if *check && !*upgrade || *upgrade && (*show || *restore || len(args) > 0) {
+	if *force && *check || (*check || *force) && !*upgrade || *upgrade && (*show || *restore || len(args) > 0) {
 		flag.Usage()
 		os.Exit(2)
 	}
 	if *upgrade {
-		if err := update.Run(*check); err != nil {
+		if err := update.Run(*check, *force); err != nil {
 			fmt.Fprintln(os.Stderr, "tfe update:", err)
 			os.Exit(1)
 		}
@@ -135,6 +152,7 @@ func Run(version string) {
 			history = ""
 		}
 	}
+	m.shared.path = history
 	m.visits[m.currentDir]++
 	if w, e := fsnotify.NewWatcher(); e == nil {
 		defer w.Close()
@@ -145,7 +163,8 @@ func Run(version string) {
 	}
 	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(output)).Run()
 	if err == nil && history != "" {
-		if e := final.(model).writeHistory(history); e != nil {
+		last := final.(model)
+		if e := last.saveShared(); e != nil {
 			fmt.Fprintln(os.Stderr, e)
 		}
 	}
@@ -164,7 +183,8 @@ func Run(version string) {
 }
 
 func updateHelp() {
-	fmt.Println(`Usage: tfe update [--check]
+	fmt.Println(`Usage: tfe update [--check | --force]
 Fetch main from github.com/wiktrek/file-explorer and rebuild this executable.
-Requires Git and Go. Use --check to compare revisions without installing.`)
+Requires Git and Go. Use --check to compare revisions without installing.
+Use --force to replace a local build or reinstall the current revision.`)
 }
