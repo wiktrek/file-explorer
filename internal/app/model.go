@@ -42,7 +42,11 @@ func initialModel(config Config) model {
 }
 
 func (m model) Init() tea.Cmd {
-	return tea.Batch(tea.SetWindowTitle("TFE"), waitChange(m.watcher))
+	var timer tea.Cmd
+	if m.shared.path != "" {
+		timer = saveTimer()
+	}
+	return tea.Batch(tea.SetWindowTitle("TFE"), waitChange(m.watcher), timer)
 }
 
 // Update handles msg, then starts loading the preview if the selection changed
@@ -64,13 +68,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if nm.config.Git && nm.gitStarted != nm.gitGen {
 		nm.gitStarted = nm.gitGen
 		gen, dir := nm.gitGen, nm.currentDir
-		cmd = tea.Batch(cmd, func() tea.Msg { return gitMsg{gen, gitTags(dir)} })
+		cmd = tea.Batch(cmd, func() tea.Msg { return gitMsg{gen, gitTags(dir), gitDirectory(dir)} })
 	}
 	for _, l := range []*listing{&nm.activeList, &nm.passiveList} {
 		if l.pending != nil {
 			cmd = tea.Batch(cmd, l.pending)
 			l.pending = nil
-			l.stream = nil
 		}
 	}
 	if pcmd := nm.previewCmd(); pcmd != nil {
@@ -81,6 +84,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case saveTick:
+		if m.op == nil && m.panel == "" {
+			if err := m.saveShared(); err != nil {
+				m.setError(err)
+			}
+		}
+		return m, saveTimer()
 	case listedMsg:
 		m.listed(msg)
 		return m, nil
@@ -103,6 +113,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case gitMsg:
 		if msg.gen == m.gitGen {
 			m.git = msg.tags
+			m.gitDir = msg.dir
+			m.syncWatches()
 		}
 		return m, nil
 	case tea.WindowSizeMsg:
@@ -289,6 +301,9 @@ func (m *model) loadDir(dir string) {
 	}
 	if m.currentDir != dir && m.visits != nil {
 		m.visits[dir]++
+	}
+	if m.currentDir != dir {
+		m.gitDir = ""
 	}
 	m.currentDir = dir
 	m.clearPreviews()

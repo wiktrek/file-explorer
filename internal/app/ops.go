@@ -80,9 +80,20 @@ func (m *model) finishOp(msg opDoneMsg) tea.Cmd {
 		return m.prompt("a", "")
 	}
 	if msg.reverting {
+		batch := m.undo[len(m.undo)-1]
+		for i := len(batch) - 1; i >= len(msg.undo); i-- {
+			c := batch[i]
+			if c.Original != "" && c.InfoPath == "" {
+				m.relocateVisits(c.Path, c.Original)
+			}
+		}
 		m.undo = m.undo[:len(m.undo)-1]
+		if len(msg.undo) > 0 {
+			m.undo = append(m.undo, msg.undo)
+		}
+	} else {
+		m.pushUndo(msg.undo)
 	}
-	m.pushUndo(msg.undo)
 	m.quitArmed = false
 	// forget marks and clipboard entries that don't exist anymore
 	for p := range m.marks {

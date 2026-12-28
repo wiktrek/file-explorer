@@ -46,9 +46,18 @@ func (m *model) metadata() {
 	m.gitGen++
 }
 
+func gitDirectory(dir string) string {
+	paths := gitOutput(dir, "rev-parse", "--absolute-git-dir")
+	if len(paths) == 0 {
+		return ""
+	}
+	return filepath.Clean(strings.TrimSpace(paths[0]))
+}
+
 type gitMsg struct {
 	gen  int
 	tags map[string]string
+	dir  string
 }
 
 func gitTags(dir string) map[string]string {

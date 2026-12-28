@@ -15,11 +15,12 @@ type listing struct {
 	generation int
 	pending    tea.Cmd
 	cancel     context.CancelFunc
-	stream     *os.File
-	loading    bool
-	wanted     string
+
+	loading bool
+	wanted  string
 }
 type listedMsg struct {
+	next       tea.Cmd
 	generation int
 	passive    bool
 	files      []File
@@ -43,9 +44,7 @@ func (l *listing) open(dir string, opts listOptions, passive bool) ([]File, erro
 	if l.cancel != nil {
 		l.cancel()
 	}
-	if l.pending != nil {
-		l.stream.Close()
-	}
+
 	gen := l.generation + 1
 	*l = listing{files: files, generation: gen, loading: len(entries) == firstPage}
 	if !l.loading {
@@ -53,28 +52,40 @@ func (l *listing) open(dir string, opts listOptions, passive bool) ([]File, erro
 		return files, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	l.cancel = cancel
-	l.stream = f
-	l.pending = func() tea.Msg {
-		defer cancel()
-		defer f.Close()
-		all := append([]File(nil), files...)
-		for {
-			if ctx.Err() != nil {
-				return nil
-			}
-			entries, err := f.ReadDir(2048)
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				return listedMsg{generation: gen, passive: passive, err: err}
-			}
-			all = append(all, entryFiles(dir, entries, opts, ignored)...)
+
+	all := files
+	size := 2048
+	var next tea.Cmd
+	next = func() tea.Msg {
+		entries, err := f.ReadDir(size)
+		if ctx.Err() != nil {
+			f.Close()
+			return nil
 		}
-		sortFiles(all, opts.sortBy, opts.reverse)
-		return listedMsg{gen, passive, all, nil}
+		if err != nil && err != io.EOF {
+			cancel()
+			f.Close()
+			return listedMsg{generation: gen, passive: passive, err: err}
+		}
+		// Each published slice stays immutable while the next page is sorted.
+		if len(entries) > 0 {
+			page := entryFiles(dir, entries, opts, ignored)
+			combined := make([]File, 0, len(all)+len(page))
+			all = append(append(combined, all...), page...)
+			sortFiles(all, opts.sortBy, opts.reverse)
+		}
+		msg := listedMsg{generation: gen, passive: passive, files: all}
+		if len(entries) == size {
+			msg.next = next
+			size = min(size*2, 65536)
+		} else {
+			cancel()
+			f.Close()
+		}
+		return msg
 	}
+	l.pending = next
+	l.cancel = func() { cancel(); f.Close() }
 	return files, nil
 }
 func (m *model) listed(msg listedMsg) {
@@ -85,7 +96,8 @@ func (m *model) listed(msg listedMsg) {
 	if msg.generation != l.generation {
 		return
 	}
-	l.loading = false
+	l.pending = msg.next
+	l.loading = msg.next != nil
 	if msg.err != nil {
 		m.setError(msg.err)
 		return
@@ -110,5 +122,6 @@ func (m *model) listed(msg listedMsg) {
 	}
 	if !m.selectName(selected) {
 		m.setCursor(m.cursor)
+		l.wanted = selected
 	}
 }

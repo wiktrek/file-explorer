@@ -12,6 +12,7 @@ import (
 )
 
 type workspace struct {
+	gitDir             string
 	other              *location
 	otherFiles         []File
 	right, diff, dirty bool
@@ -23,6 +24,10 @@ func (m model) here() location {
 }
 
 func (m *model) closeOther() {
+	if m.passiveList.cancel != nil {
+		m.passiveList.cancel()
+	}
+	m.passiveList = listing{generation: m.passiveList.generation + 1}
 	m.other = nil
 	m.otherFiles = nil
 	m.right = false
@@ -71,6 +76,9 @@ func (m *model) syncWatches() {
 	dirs := []string{m.currentDir}
 	if m.other != nil && m.other.dir != m.currentDir {
 		dirs = append(dirs, m.other.dir)
+	}
+	if m.gitDir != "" && !slices.Contains(dirs, m.gitDir) {
+		dirs = append(dirs, m.gitDir)
 	}
 	old := m.watcher.WatchList()
 	for _, d := range old {

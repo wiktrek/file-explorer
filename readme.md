@@ -36,6 +36,13 @@ tfe version
 tfe restore
 tfe update --check
 tfe update
+tfe update --force
+tfe rollback
+tfe doctor
+tfe config
+tfe history
+tfe clean [--yes]
+tfe completion bash|zsh|fish
 tfe --restore
 tfe --help
 tfe --version
@@ -44,15 +51,32 @@ tfe --cwd-file FILE [directory]
 
 Run `tfe update --check` to compare the installed Git revision with [main](https://github.com/wiktrek/file-explorer/tree/main). When the revisions differ, `tfe update` clones main into a temporary directory, builds it with Go and replaces the running executable for the next launch. Git, Go and write access to the install directory are required. The updater leaves your working tree and settings alone. A matching revision skips the build, including for local builds with uncommitted changes. Rerun the installer to install local edits.
 
+TFE warns about locally modified builds and requires `tfe update --force` to replace them or switch from a newer or unrelated revision. Force also rebuilds a matching revision. Git commands time out after 45 seconds and builds after five minutes. Each successful update keeps the prior executable beside TFE with a `.previous` suffix. Run `tfe rollback` to swap the two builds.
+
+Run `tfe doctor` to check Git, Go, configuration files and directory permissions. Use `tfe config` to open the user configuration with `VISUAL` or `EDITOR`. Run `tfe history` to list recorded folder counts. Running `tfe clean` asks before clearing folder counts and undo records. Use `--yes` for unattended cleanup. Bookmarks, settings and the saved workspace are preserved. Preview caches live in memory and disappear at exit.
+
+### Shell completion
+
+Add the line for your shell to its startup file. In Zsh, load it after `compinit`.
+
+```sh
+# Bash
+source <(tfe completion bash)
+# Zsh
+source <(tfe completion zsh)
+# Fish
+tfe completion fish | source
+```
+
 Command names are reserved. Use `tfe ./help` or `tfe open help` to browse a directory named `help`.
 
 A directory argument overrides DefaultPath. For Bash or Zsh, run `source ./shell.sh` from this checkout and use `tfecd` to change your shell's directory on exit. To keep the function, source the script by absolute path in your shell startup file. Plain `tfe` leaves your shell in place.
 
 On normal exit TFE saves tab directories, selections, active tab, dual panes and preview settings in `session.json` beside your user bookmarks. Run `tfe --restore` to resume. Missing directories are skipped. An explicit directory takes precedence over restoration.
 
-Click a row to select it, double-click to open it and scroll with the wheel. Click the inactive pane to focus it. Large folders show a first page of up to 512 entries while the rest load. Select all becomes available when loading finishes.
+Click a row to select it, double-click to open it and scroll with the wheel. Click the inactive pane to focus it. Large folders show a first page of up to 512 entries and add progressively larger sorted batches as they load. Select all becomes available when loading finishes.
 
-TFE watches both open panes for changes in their immediate directories and keeps the selected name when possible. Refresh waits for dialogs, editing, operations and recursive searches to finish. Inactive tabs reload when you select them.
+TFE watches both open panes for changes in their immediate directories and keeps the selected name when possible. Refresh waits for dialogs, editing, operations and recursive searches to finish. TFE also watches the active repository for index changes such as staging and unstaging. Inactive tabs reload when you select them.
 
 ## Shortcuts
 
@@ -114,10 +138,10 @@ The theme picker updates code, Markdown, folder and Git diff previews live. Imag
 
 - For bulk rename, type `old=>new` to replace text, or `{n}-{name}` to number files in path order. Review the proposed names before pressing Enter. Duplicate or occupied destinations are rejected.
 - On a paste conflict use **o** to overwrite, **s** to skip or **r** to generate a free name. Uppercase applies to all remaining conflicts. Esc cancels the plan. Overwrite keeps the old destination beside the new one with a `.tfe-backup` suffix. Remove backups manually when you no longer need them.
-- Copies report bytes transferred without scanning the source tree first. Moves across filesystems compare file contents and link targets before deleting the source. If verification fails, inspect both paths before retrying.
-- TFE saves up to 50 undo batches and directory visit counts in `history.json` beside your bookmarks on normal exit. This file contains local paths. Delete it while TFE is closed to reset history. The last session to exit writes the history.
+- Copies report bytes transferred without scanning the source tree first. Moves across filesystems compare file contents and link targets before deleting the source. Only verified entries are removed. A new child left in the source prevents removal of its parent. If verification or cleanup fails, inspect both paths before retrying.
+- TFE saves up to 50 undo batches and directory visit counts in `history.json` beside your bookmarks. Sessions merge changes under a file lock every 15 seconds when no operation or panel is active, and on normal exit. This file contains local paths. The frequent folder picker skips missing folders and follows folder moves and renames made inside TFE.
 - Undo checks the recorded paths, identities, permissions, sizes and modification times throughout the tree. Changes that preserve all these properties can go undetected. If a changed item blocks undo, use `U` to forget that batch. Undo covers creation, rename, copy, move, extraction and permission changes. Undoing creation, copy or extraction moves the result to the system trash. Linux and other freedesktop systems also support undoing trash. On Windows or macOS restore from the Recycle Bin or Trash. Permanent deletion and editor saves have no file-operation undo.
-- Cancellation stops copying and extraction during streaming. Deletion and system trash operations stop between selected items. Completed items remain in place.
+- Press `X` to cancel undo verification between entries. Cancellation stops copying and extraction during streaming. Deletion and system trash operations stop between selected items. Completed items remain in place.
 - Archives extract to a fresh sibling directory. The extraction budget uses the smaller of the configured byte limit and reported available space. Failed extractions remove partial output. Links, special files and paths outside the destination are rejected. Extracted files are private and non-executable.
 
 ## Configuration

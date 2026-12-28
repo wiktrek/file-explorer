@@ -130,6 +130,9 @@ func BenchmarkDirectoryListing(b *testing.B) {
 					b.Fatal(e)
 				}
 				msg := l.pending().(listedMsg)
+				for msg.next != nil {
+					msg = msg.next().(listedMsg)
+				}
 				if msg.err != nil || len(msg.files) != n {
 					b.Fatal(msg.err)
 				}
