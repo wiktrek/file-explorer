@@ -4,6 +4,6 @@ package main
 
 import "errors"
 
-func moveToTrash(string) error {
+func moveToTrash(string, ...*change) error {
 	return errors.New("no trash on this system")
 }

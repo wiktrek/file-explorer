@@ -10,7 +10,7 @@ import (
 
 // moveToTrash uses the system trash command (macOS 15+), which supports
 // "Put Back" in Finder. Older systems get a plain move into ~/.Trash.
-func moveToTrash(path string) error {
+func moveToTrash(path string, undo ...*change) error {
 	const trashCmd = "/usr/bin/trash"
 	if _, err := os.Stat(trashCmd); err == nil {
 		out, err := exec.Command(trashCmd, path).CombinedOutput()

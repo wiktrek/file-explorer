@@ -1,10 +1,8 @@
 package main
 
 import (
-	"errors"
+	"context"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync/atomic"
@@ -15,8 +13,10 @@ import (
 
 // operation is a copy, move or delete running in the background
 type operation struct {
-	verb  string // "copying"
-	label string // "notes.txt" or "3 items"
+	ctx    context.Context
+	cancel context.CancelFunc
+	verb   string // "copying"
+	label  string // "notes.txt" or "3 items"
 	// bytes means done/total count bytes, otherwise items
 	bytes       bool
 	done, total atomic.Int64
@@ -37,6 +37,9 @@ func (o *operation) String() string {
 type opTickMsg struct{}
 
 type opDoneMsg struct {
+	archive    string
+	entries    []string
+	undo       []change
 	selectName string
 	status     string
 	failed     bool
@@ -47,6 +50,7 @@ func opTick() tea.Cmd {
 }
 
 func (m *model) startOp(op *operation, run func() opDoneMsg) tea.Cmd {
+	op.ctx, op.cancel = context.WithCancel(context.Background())
 	m.op = op
 	m.quitArmed = false
 	m.setStatus(op.String())
@@ -54,7 +58,23 @@ func (m *model) startOp(op *operation, run func() opDoneMsg) tea.Cmd {
 }
 
 func (m *model) finishOp(msg opDoneMsg) tea.Cmd {
+	m.op.cancel()
 	m.op = nil
+	if msg.archive != "" {
+		if msg.failed {
+			m.setError(fmt.Errorf("%s", msg.status))
+			return nil
+		}
+		if m.panel != "" || m.viewState != viewDefault || m.searching || filepath.Join(m.currentDir, m.selectedName()) != msg.archive {
+			m.setStatus("archive listing dismissed")
+			return nil
+		}
+		m.entries = msg.entries
+		m.target = msg.archive
+		m.setStatus("")
+		return m.prompt("a", "")
+	}
+	m.undo = msg.undo
 	m.quitArmed = false
 	// forget marks and clipboard entries that don't exist anymore
 	for p := range m.marks {
@@ -98,71 +118,6 @@ func result(verb string, ok int, paths []string, err error) string {
 	return fmt.Sprintf("%s %d of %d · %v", verb, ok, len(paths), err)
 }
 
-func (m *model) paste() tea.Cmd {
-	srcs := slices.Clone(m.clipboard.paths)
-	if len(srcs) == 0 {
-		m.setStatus("nothing to paste, copy something with ctrl+c or cut it with ctrl+x")
-		return nil
-	}
-	if m.busy() {
-		return nil
-	}
-	dir := m.currentDir
-	if m.clipboard.cut {
-		srcs = slices.DeleteFunc(srcs, func(src string) bool { return filepath.Dir(src) == dir })
-		if len(srcs) == 0 {
-			m.clipboard = Clipboard{}
-			return nil
-		}
-		for _, src := range srcs {
-			if isInside(dir, src) {
-				m.setError(fmt.Errorf("can't move %s into itself", filepath.Base(src)))
-				return nil
-			}
-		}
-		op := &operation{verb: "moving", label: itemsLabel(srcs)}
-		op.total.Store(int64(len(srcs)))
-		return m.startOp(op, func() opDoneMsg {
-			var err error
-			ok, last := 0, ""
-			for _, src := range srcs {
-				name := filepath.Base(src)
-				if e := moveFile(src, filepath.Join(dir, name), nil); e != nil {
-					err = e
-				} else {
-					ok++
-					last = name
-				}
-				op.done.Add(1)
-			}
-			return opDoneMsg{selectName: last, status: result("moved", ok, srcs, err), failed: err != nil}
-		})
-	}
-
-	op := &operation{verb: "copying", label: itemsLabel(srcs), bytes: true}
-	return m.startOp(op, func() opDoneMsg {
-		op.total.Store(treeSize(srcs))
-		var err error
-		ok, last := 0, ""
-		for _, src := range srcs {
-			name := freeName(dir, filepath.Base(src))
-			dst := filepath.Join(dir, name)
-			if e := copyPath(src, dst, &op.done); e != nil {
-				// don't leave half a copy behind
-				// (unless dst appeared in the meantime, then it isn't ours)
-				if !errors.Is(e, fs.ErrExist) {
-					os.RemoveAll(dst)
-				}
-				err = e
-			} else {
-				ok++
-				last = name
-			}
-		}
-		return opDoneMsg{selectName: last, status: result("pasted", ok, srcs, err), failed: err != nil}
-	})
-}
-
 func (m *model) deletePaths(paths []string, permanent bool) tea.Cmd {
 	if m.busy() {
 		return nil
@@ -175,15 +130,24 @@ func (m *model) deletePaths(paths []string, permanent bool) tea.Cmd {
 	op.total.Store(int64(len(paths)))
 	return m.startOp(op, func() opDoneMsg {
 		var err error
+		var changes []change
 		ok := 0
 		for _, p := range paths {
-			if e := deletePath(p, permanent); e != nil {
+			if e := op.ctx.Err(); e != nil {
+				err = e
+				break
+			}
+			var c change
+			if e := deletePath(p, permanent, &c); e != nil {
 				err = e
 			} else {
+				if c.path != "" {
+					changes = append(changes, c)
+				}
 				ok++
 			}
 			op.done.Add(1)
 		}
-		return opDoneMsg{status: result(past, ok, paths, err), failed: err != nil}
+		return opDoneMsg{undo: changes, status: result(past, ok, paths, err), failed: err != nil}
 	})
 }

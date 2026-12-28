@@ -9,7 +9,7 @@ import (
 
 // moveToTrash sends path to the Recycle Bin through PowerShell. The path goes
 // in an environment variable so it never needs quoting.
-func moveToTrash(path string) error {
+func moveToTrash(path string, undo ...*change) error {
 	const script = `$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName Microsoft.VisualBasic
 $p = $env:TFE_TRASH_PATH

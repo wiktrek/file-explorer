@@ -69,9 +69,10 @@ func (s sortMode) String() string {
 }
 
 type listOptions struct {
-	showHidden bool
-	sortBy     sortMode
-	reverse    bool
+	columns, ignore bool
+	showHidden      bool
+	sortBy          sortMode
+	reverse         bool
 }
 
 type Clipboard struct {
@@ -81,6 +82,7 @@ type Clipboard struct {
 }
 
 type model struct {
+	extras
 	files      []File
 	cursor     int
 	offset     int
@@ -134,5 +136,5 @@ type model struct {
 }
 
 func (m model) listOptions() listOptions {
-	return listOptions{showHidden: m.config.showHidden, sortBy: m.sortBy, reverse: m.reverse}
+	return listOptions{columns: m.config.Columns, ignore: m.config.Ignore, showHidden: m.config.showHidden, sortBy: m.sortBy, reverse: m.reverse}
 }

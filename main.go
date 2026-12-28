@@ -34,6 +34,8 @@ func initialModel(config Config) model {
 		marks:     map[string]bool{},
 		previews:  map[string]*preview{},
 	}
+	m.split = 40
+	m.bookmarks = readBookmarks()
 	m.loadDir(config.defaultPath)
 	return m
 }
@@ -46,6 +48,11 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	next, cmd := m.update(msg)
 	nm := next.(model)
+	if nm.config.Git && nm.gitStarted != nm.gitGen {
+		nm.gitStarted = nm.gitGen
+		gen, dir := nm.gitGen, nm.currentDir
+		cmd = tea.Batch(cmd, func() tea.Msg { return gitMsg{gen, gitTags(dir)} })
+	}
 	if pcmd := nm.previewCmd(); pcmd != nil {
 		cmd = tea.Batch(cmd, pcmd)
 	}
@@ -54,7 +61,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case gitMsg:
+		if msg.gen == m.gitGen {
+			m.git = msg.tags
+		}
+		return m, nil
 	case tea.WindowSizeMsg:
+		m.clearPreviews()
 		m.height = msg.Height
 		m.width = msg.Width
 		m.editor.SetWidth(m.width)
@@ -63,6 +76,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case searchResultMsg:
 		if msg.id == m.searchID && m.recursive && m.search != "" {
+			if msg.err != nil {
+				m.setError(msg.err)
+				return m, nil
+			}
 			m.files = msg.files
 			m.setCursor(m.cursor)
 			m.setStatus(fmt.Sprintf("%d found", len(msg.files)))
@@ -96,6 +113,9 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case opDoneMsg:
 		return m, m.finishOp(msg)
 	case tea.KeyMsg:
+		if m.panel != "" {
+			return m.panelKey(msg)
+		}
 		if msg.String() == "ctrl+q" && m.viewState != viewEditor {
 			return m.quit()
 		}
@@ -128,6 +148,9 @@ func (m model) quit() (tea.Model, tea.Cmd) {
 
 func (m model) updateDefault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if alt := m.config.Bindings[key]; alt != "" {
+		key = alt
+	}
 	if key != "q" && key != "ctrl+q" {
 		m.quitArmed = false
 	}
@@ -139,6 +162,9 @@ func (m model) updateDefault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		path = filepath.Join(m.currentDir, file.path)
 	}
 
+	if cmd, ok := m.extraKey(key, path); ok {
+		return m, cmd
+	}
 	switch key {
 	case "q":
 		return m.quit()
@@ -242,6 +268,9 @@ func (m model) updateDefault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, m.input.Focus()
 		}
 	case "ctrl+n", "n":
+		if m.busy() {
+			return m, nil
+		}
 		m.viewState = viewNew
 		m.input.SetValue("")
 		return m, m.input.Focus()
@@ -300,6 +329,7 @@ func (m model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Blur()
 		if m.search == "" {
 			m.recursive = false
+			m.content = false
 		}
 		return m, nil
 	case "up", "ctrl+p":
@@ -309,6 +339,9 @@ func (m model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.moveCursor(1, true)
 		return m, nil
 	case "tab":
+		if m.content {
+			return m, nil
+		}
 		m.recursive = !m.recursive
 		return m, m.applySearch()
 	}
@@ -387,6 +420,7 @@ func (m *model) create(name string) tea.Cmd {
 	}
 	// "a/b/c.txt" shows up as "a" in the current folder
 	first := strings.Split(filepath.ToSlash(filepath.Clean(name)), "/")[0]
+	m.undo = []change{record(filepath.Join(m.currentDir, name), "")}
 	m.setStatus("created " + name)
 	m.clearSearch()
 	return m.refresh(first)
@@ -403,7 +437,7 @@ func (m *model) rename(name string) tea.Cmd {
 		return nil
 	}
 	var err error
-	if strings.EqualFold(src, dst) {
+	if strings.EqualFold(src, dst) && sameFile(src, dst) {
 		// only the case changed, on case insensitive filesystems dst "already exists"
 		err = os.Rename(src, dst)
 	} else {
@@ -413,6 +447,7 @@ func (m *model) rename(name string) tea.Cmd {
 		m.setError(err)
 		return nil
 	}
+	m.undo = []change{record(dst, src)}
 	for i, p := range m.clipboard.paths {
 		if p == src {
 			m.clipboard.paths[i] = dst
@@ -456,7 +491,12 @@ func (m *model) loadDir(dir string) {
 		return
 	}
 	m.clearSearch()
+	if m.currentDir != "" && dir != m.currentDir && !m.travel {
+		m.back = append(m.back, m.currentDir)
+		m.forward = nil
+	}
 	m.currentDir = dir
+	m.metadata()
 	m.files = files
 	m.cursor = 0
 	m.offset = 0
@@ -466,6 +506,7 @@ func (m *model) loadDir(dir string) {
 // selectName under the cursor
 func (m *model) refresh(selectName string) tea.Cmd {
 	m.clearPreviews()
+	m.metadata()
 	if m.recursive && m.search != "" {
 		return m.applySearch()
 	}
@@ -508,13 +549,18 @@ func (m *model) applySearch() tea.Cmd {
 		m.setCursor(m.cursor)
 		return nil
 	}
+	m.files = nil
+	m.setCursor(0)
 	m.searchID++
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancelSearch = cancel
 	id, root, query, hidden := m.searchID, m.currentDir, m.search, m.config.showHidden
 	m.setStatus("searching...")
 	return func() tea.Msg {
-		return searchRecursive(ctx, id, root, query, hidden)
+		if m.content {
+			return grep(ctx, id, root, query, hidden, m.config.Ignore)
+		}
+		return searchRecursive(ctx, id, root, query, hidden, m.config.Ignore)
 	}
 }
 
@@ -523,6 +569,7 @@ func (m *model) clearSearch() {
 		m.cancelSearch()
 		m.cancelSearch = nil
 	}
+	m.content = false
 	m.search = ""
 	m.searching = false
 	m.recursive = false
@@ -601,6 +648,9 @@ func (m model) View() string {
 	}
 	if m.viewState == viewEditor {
 		return editorView(m)
+	}
+	if m.panel != "" {
+		return m.panelView()
 	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		headerView(m),

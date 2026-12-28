@@ -1,6 +1,12 @@
 {
-    "DefaultPath": "/home/",
+    "DefaultPath": ".",
     "HidePath": false,
     "Keybinds": true,
-    "ShowHidden": true
+    "ShowHidden": true,
+    "Theme": "terminal",
+    "Git": true,
+    "Ignore": false,
+    "Columns": false,
+    "Bindings": { "ctrl+b": "b", "ctrl+t": "t" },
+    "Commands": { "f6": ["git", "-C", "{dir}", "log", "-p", "--", "{path}"] }
 }

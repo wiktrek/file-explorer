@@ -21,13 +21,21 @@ import (
 	"github.com/aymanbagabas/go-osc52/v2"
 )
 
+type preferences struct {
+	Theme                string
+	Columns, Ignore, Git bool
+	Bindings             map[string]string
+	Commands             map[string][]string
+}
 type jsonConfig struct {
+	preferences
 	DefaultPath string
 	HidePath    bool
 	Keybinds    bool
 	ShowHidden  bool
 }
 type Config struct {
+	preferences
 	defaultPath string
 	hidePath    bool
 	keybinds    bool
@@ -45,7 +53,7 @@ func configPaths() []string {
 
 func loadConfig() Config {
 	// defaults for when there is no config file (or a field is missing)
-	config := jsonConfig{Keybinds: true, ShowHidden: true}
+	config := jsonConfig{preferences: preferences{Git: true}, Keybinds: true, ShowHidden: true}
 	for _, p := range configPaths() {
 		b, err := os.ReadFile(p)
 		if err != nil {
@@ -62,7 +70,18 @@ func loadConfig() Config {
 	if abs, err := filepath.Abs(config.DefaultPath); err == nil {
 		config.DefaultPath = abs
 	}
-	return Config{
+	config.Commands = nil
+	config.Bindings = nil
+	if paths := configPaths(); len(paths) > 1 {
+		if data, e := os.ReadFile(paths[1]); e == nil {
+			var trusted preferences
+			if json.Unmarshal(data, &trusted) == nil {
+				config.Commands = trusted.Commands
+				config.Bindings = trusted.Bindings
+			}
+		}
+	}
+	return Config{preferences: config.preferences,
 		defaultPath: config.DefaultPath,
 		hidePath:    config.HidePath,
 		keybinds:    config.Keybinds,
@@ -76,10 +95,11 @@ func loadFiles(dir string, opts listOptions) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
-	needInfo := opts.sortBy != sortName
+	needInfo := opts.columns || opts.sortBy != sortName
+	ignored := ignoredPaths(dir, opts.ignore, false)
 	files := make([]File, 0, len(entries))
 	for _, entry := range entries {
-		if !opts.showHidden && isHidden(entry) {
+		if ignored[entry.Name()] || !opts.showHidden && isHidden(entry) {
 			continue
 		}
 		f := File{
@@ -145,11 +165,13 @@ type searchResultMsg struct {
 	id        int
 	files     []File
 	truncated bool
+	err       error
 }
 
 // searchRecursive walks root looking for names containing query (case insensitive).
 // Paths in the result are relative to root.
-func searchRecursive(ctx context.Context, id int, root, query string, showHidden bool) searchResultMsg {
+func searchRecursive(ctx context.Context, id int, root, query string, showHidden bool, ignore ...bool) searchResultMsg {
+	ignored := ignoredPaths(root, len(ignore) > 0 && ignore[0], true)
 	query = strings.ToLower(query)
 	res := searchResultMsg{id: id}
 	visited := 0
@@ -164,7 +186,8 @@ func searchRecursive(ctx context.Context, id int, root, query string, showHidden
 			// unreadable folder, just skip it
 			return nil
 		}
-		if !showHidden && isHidden(d) {
+		rel, _ := filepath.Rel(root, path)
+		if ignored[rel] || !showHidden && isHidden(d) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -176,7 +199,7 @@ func searchRecursive(ctx context.Context, id int, root, query string, showHidden
 			return filepath.SkipAll
 		}
 		name := d.Name()
-		if strings.Contains(strings.ToLower(name), query) {
+		if fuzzy(name, query) {
 			rel, _ := filepath.Rel(root, path)
 			res.files = append(res.files, File{
 				path:   rel,
@@ -248,12 +271,12 @@ func isProtected(path string) bool {
 // trash is a variable so tests don't fill up the real trash
 var trash = moveToTrash
 
-func deletePath(path string, permanent bool) error {
+func deletePath(path string, permanent bool, undo ...*change) error {
 	if isProtected(path) {
 		return fmt.Errorf("refusing to delete %s", path)
 	}
 	if !permanent {
-		if err := trash(path); err != nil {
+		if err := trash(path, undo...); err != nil {
 			return fmt.Errorf("can't move %s to the trash (D deletes it forever): %w", filepath.Base(path), err)
 		}
 		return nil
@@ -262,16 +285,18 @@ func deletePath(path string, permanent bool) error {
 }
 
 // moveFile renames src to dst, copying across drives. progress counts copied bytes.
-func moveFile(src, dst string, progress *atomic.Int64) error {
+func moveFile(src, dst string, progress *atomic.Int64, ctx ...context.Context) error {
+	if e := checkCancel(ctx); e != nil {
+		return e
+	}
 	if pathExists(dst) {
 		return fmt.Errorf("%s already exists", filepath.Base(dst))
 	}
 	err := os.Rename(src, dst)
 	if err != nil && isCrossDevice(err) {
 		// rename doesn't work between drives, fall back to copy + delete
-		if err := copyPath(src, dst, progress); err != nil {
-			// dst didn't exist before, so everything there is our half finished copy
-			os.RemoveAll(dst)
+		if err := copyPath(src, dst, progress, ctx...); err != nil {
+
 			return err
 		}
 		return os.RemoveAll(src)
@@ -280,7 +305,10 @@ func moveFile(src, dst string, progress *atomic.Int64) error {
 }
 
 // copyPath copies a file or a whole folder. progress counts copied bytes and can be nil.
-func copyPath(src, dst string, progress *atomic.Int64) error {
+func copyPath(src, dst string, progress *atomic.Int64, ctx ...context.Context) error {
+	if e := checkCancel(ctx); e != nil {
+		return e
+	}
 	if isInside(dst, src) {
 		return fmt.Errorf("can't copy a folder into itself")
 	}
@@ -293,15 +321,22 @@ func copyPath(src, dst string, progress *atomic.Int64) error {
 		if err := os.Mkdir(dst, info.Mode().Perm()); err != nil {
 			return err
 		}
+		complete := false
+		defer func() {
+			if !complete {
+				os.RemoveAll(dst)
+			}
+		}()
 		entries, err := os.ReadDir(src)
 		if err != nil {
 			return err
 		}
 		for _, e := range entries {
-			if err := copyPath(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), progress); err != nil {
+			if err := copyPath(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), progress, ctx...); err != nil {
 				return err
 			}
 		}
+		complete = true
 		return nil
 	case info.Mode()&os.ModeSymlink != 0:
 		target, err := os.Readlink(src)
@@ -310,18 +345,22 @@ func copyPath(src, dst string, progress *atomic.Int64) error {
 		}
 		return os.Symlink(target, dst)
 	case info.Mode().IsRegular():
-		return copyFile(src, dst, info.Mode().Perm(), progress)
+		return copyFile(src, dst, info.Mode().Perm(), progress, ctx...)
 	default:
 		return fmt.Errorf("%s is not a regular file", src)
 	}
 }
 
 type progressWriter struct {
+	ctx      []context.Context
 	w        io.Writer
 	progress *atomic.Int64
 }
 
 func (p progressWriter) Write(b []byte) (int, error) {
+	if e := checkCancel(p.ctx); e != nil {
+		return 0, e
+	}
 	n, err := p.w.Write(b)
 	if p.progress != nil {
 		p.progress.Add(int64(n))
@@ -329,7 +368,10 @@ func (p progressWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func copyFile(src, dst string, perm os.FileMode, progress *atomic.Int64) error {
+func copyFile(src, dst string, perm os.FileMode, progress *atomic.Int64, ctx ...context.Context) error {
+	if e := checkCancel(ctx); e != nil {
+		return e
+	}
 	source, err := os.Open(src)
 	if err != nil {
 		return err
@@ -340,18 +382,22 @@ func copyFile(src, dst string, perm os.FileMode, progress *atomic.Int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(progressWriter{destination, progress}, source); err != nil {
+	if _, err := io.Copy(progressWriter{ctx, destination, progress}, source); err != nil {
 		destination.Close()
+		os.Remove(dst)
 		return err
 	}
 	return destination.Close()
 }
 
 // treeSize adds up the sizes of the regular files in paths (folders included)
-func treeSize(paths []string) int64 {
+func treeSize(paths []string, ctx ...context.Context) int64 {
 	var total int64
 	for _, p := range paths {
 		filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
+			if checkCancel(ctx) != nil {
+				return filepath.SkipAll
+			}
 			if err == nil && d.Type().IsRegular() {
 				if info, err := d.Info(); err == nil {
 					total += info.Size()
@@ -370,8 +416,9 @@ func isInside(path, dir string) bool {
 }
 
 // freeName returns "name.ext", "name copy.ext", "name copy 2.ext"... whichever doesn't exist in dir yet
-func freeName(dir, name string) string {
-	if !pathExists(filepath.Join(dir, name)) {
+func freeName(dir, name string) string { return availableName(dir, name, nil) }
+func availableName(dir, name string, reserved map[string]bool) string {
+	if !reserved[filepath.Join(dir, name)] && !pathExists(filepath.Join(dir, name)) {
 		return name
 	}
 	ext := filepath.Ext(name)
@@ -381,7 +428,7 @@ func freeName(dir, name string) string {
 		base, ext = name, ""
 	}
 	candidate := base + " copy" + ext
-	for i := 2; pathExists(filepath.Join(dir, candidate)); i++ {
+	for i := 2; reserved[filepath.Join(dir, candidate)] || pathExists(filepath.Join(dir, candidate)); i++ {
 		candidate = fmt.Sprintf("%s copy %d%s", base, i, ext)
 	}
 	return candidate

@@ -291,7 +291,7 @@ func send(t *testing.T, m model, keys ...string) model {
 
 func testModel(t *testing.T, dir string) model {
 	var trashed []string
-	trash = func(p string) error {
+	trash = func(p string, _ ...*change) error {
 		trashed = append(trashed, p)
 		return os.RemoveAll(p)
 	}
@@ -341,7 +341,7 @@ func TestModelFlow(t *testing.T) {
 	if !pathExists(filepath.Join(dir, "readme.md")) {
 		t.Fatal("paste failed")
 	}
-	m = send(t, m, "ctrl+v")
+	m = send(t, m, "ctrl+v", "r")
 	if !pathExists(filepath.Join(dir, "readme copy.md")) {
 		t.Fatal("second paste should get a free name")
 	}

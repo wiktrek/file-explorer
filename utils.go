@@ -9,7 +9,7 @@ func filterFiles(files []File, search string) []File {
 	search = strings.ToLower(search)
 	var filtered []File
 	for _, f := range files {
-		if strings.Contains(strings.ToLower(f.path), search) {
+		if fuzzy(f.path, search) {
 			filtered = append(filtered, f)
 		}
 	}

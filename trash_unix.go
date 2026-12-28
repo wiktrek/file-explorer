@@ -15,7 +15,7 @@ import (
 
 // moveToTrash follows the freedesktop.org trash spec, so file managers can
 // restore the file. Files on other drives go to $topdir/.Trash-$uid.
-func moveToTrash(path string) error {
+func moveToTrash(path string, undo ...*change) error {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return err
@@ -33,7 +33,7 @@ func moveToTrash(path string) error {
 		return err
 	}
 	if sameDevice(path, homeTrash) {
-		return trashInto(homeTrash, path, path)
+		return trashInto(homeTrash, path, path, undo...)
 	}
 	top := mountPoint(path)
 	trash := filepath.Join(top, fmt.Sprintf(".Trash-%d", os.Getuid()))
@@ -41,11 +41,11 @@ func moveToTrash(path string) error {
 	if err != nil {
 		return err
 	}
-	return trashInto(trash, path, rel)
+	return trashInto(trash, path, rel, undo...)
 }
 
 // trashInto moves path into trash, infoPath is what the .trashinfo file records
-func trashInto(trash, path, infoPath string) error {
+func trashInto(trash, path, infoPath string, undo ...*change) error {
 	files, info := filepath.Join(trash, "files"), filepath.Join(trash, "info")
 	for _, dir := range []string{files, info} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -84,6 +84,9 @@ func trashInto(trash, path, infoPath string) error {
 		}
 		if err != nil {
 			os.Remove(f.Name())
+		} else if len(undo) > 0 {
+			*undo[0] = record(filepath.Join(files, name), path)
+			undo[0].infoPath = f.Name()
 		}
 		return err
 	}

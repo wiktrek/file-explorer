@@ -45,6 +45,7 @@ func main() {
 	if flag.NArg() == 1 {
 		cfg.defaultPath = flag.Arg(0)
 	}
+	applyTheme(cfg.Theme)
 	m := initialModel(cfg)
 	if m.currentDir == "" {
 		fmt.Fprintln(os.Stderr, m.status)

@@ -39,15 +39,18 @@ func (m model) listHeight() int {
 }
 
 func (m model) paneWidths() (list, preview int) {
-	if m.width < 60 {
+	if m.noPreview || m.width < 60 {
 		return m.width, 0
 	}
-	list = max(30, m.width*2/5)
+	list = min(m.width-24, max(26, m.width*m.split/100))
 	return list, m.width - list
 }
 
 func headerView(m model) string {
 	title := titleStyle.Render("TFE")
+	if len(m.tabs) > 0 {
+		title += fmt.Sprintf(" %d/%d", m.tab+1, len(m.tabs)+1)
+	}
 	var parts []string
 	if m.sortBy != sortName || m.reverse {
 		arrow := "↓"
@@ -116,7 +119,18 @@ func listView(m model, width, height int) string {
 		if marked {
 			gutter = "●"
 		}
-		row := ansi.Truncate(gutter+file.icon+" "+name, width, "…")
+		if tag := m.git[file.path]; tag != "" {
+			gutter += tag + " "
+		}
+		suffix := ""
+		if m.config.Columns && width >= 32 && !file.modTime.IsZero() {
+			suffix = fmt.Sprintf(" %9s %s", formatSize(file.size), file.modTime.Format("2006-01-02"))
+		}
+		room := width - ansi.StringWidth(suffix)
+		row := ansi.Truncate(gutter+file.icon+" "+sanitizeLine(name), room, "…")
+		if suffix != "" {
+			row += strings.Repeat(" ", max(0, room-ansi.StringWidth(row))) + suffix
+		}
 		switch {
 		case i == m.cursor:
 			row = cursorStyle.Render(row + strings.Repeat(" ", max(0, width-ansi.StringWidth(row))))
@@ -158,6 +172,10 @@ func promptView(m model) string {
 		switch {
 		case m.searching:
 			label, other := "Search: ", "subfolders"
+			if m.content {
+				s = "Contents: " + m.input.View()
+				break
+			}
 			if m.recursive {
 				label, other = "Search subfolders: ", "this folder"
 			}
@@ -179,6 +197,9 @@ func promptView(m model) string {
 			}
 		}
 	}
+	if s == "" {
+		s = m.summary()
+	}
 	return ansi.Truncate(s, m.width, "…")
 }
 
@@ -188,7 +209,7 @@ func helpView(m model) string {
 	}
 	var lines []string
 	line := ""
-	for _, k := range keybinds {
+	for _, k := range append([]keybind{{"?", "help"}}, keybinds[:6]...) {
 		item := k.keys + " " + k.description
 		if line != "" && ansi.StringWidth(line+" · "+item) > m.width {
 			lines = append(lines, line)
