@@ -34,7 +34,7 @@ type previewMsg struct {
 	p   *preview
 }
 
-func loadPreview(path string, opts listOptions) *preview {
+func loadPreview(path string, opts listOptions, dims ...int) *preview {
 	p := &preview{path: path}
 	p.info, p.err = os.Lstat(path)
 	if p.err != nil {
@@ -49,7 +49,13 @@ func loadPreview(path string, opts listOptions) *preview {
 	} else {
 		p.text, p.isText, _, p.err = readText(path, maxPreviewBytes)
 		if p.err == nil && p.isText {
-			p.highlighted, _ = highlight(path, p.text)
+			if len(dims) == 2 && strings.EqualFold(filepath.Ext(path), ".md") {
+				p.highlighted = markdown(p.text, dims[0])
+			} else {
+				p.highlighted, _ = highlight(path, p.text)
+			}
+		} else if p.err == nil && len(dims) == 2 {
+			p.highlighted = thumbnail(path, dims[0], dims[1])
 		}
 	}
 	return p
@@ -72,9 +78,11 @@ func (m *model) previewCmd() tea.Cmd {
 		return nil
 	}
 	m.previewLoading = path
+	_, w := m.paneWidths()
+	h := m.paneHeight()
 	gen, opts := m.previewGen, m.listOptions()
 	return func() tea.Msg {
-		return previewMsg{gen: gen, p: loadPreview(path, opts)}
+		return previewMsg{gen: gen, p: loadPreview(path, opts, max(1, w-4), max(1, h-6))}
 	}
 }
 
@@ -134,9 +142,9 @@ func previewView(m model, width, height int) string {
 				break
 			}
 		}
-	case !p.isText:
+	case !p.isText && p.highlighted == nil:
 		lines = append(lines, dimStyle.Render("binary file"))
-	case p.text == "":
+	case p.text == "" && p.highlighted == nil:
 		lines = append(lines, dimStyle.Render("empty file"))
 	case p.highlighted != nil:
 		for _, line := range p.highlighted {
