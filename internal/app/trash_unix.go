@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wiktrek/file-explorer/internal/filesystem"
 )
 
 // moveToTrash follows the freedesktop.org trash spec, so file managers can
@@ -80,7 +82,7 @@ func trashInto(trash, path, infoPath string, undo ...*change) error {
 			err = cerr
 		}
 		if err == nil {
-			err = os.Rename(path, filepath.Join(files, name))
+			err = filesystem.RenameExclusive(path, filepath.Join(files, name))
 		}
 		if err != nil {
 			os.Remove(f.Name())

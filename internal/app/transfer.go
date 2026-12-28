@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -147,7 +148,9 @@ func (t *transfer) one(op *operation, p pair, res *opDoneMsg) error {
 	if e != nil {
 		if p.overwrite {
 			last := len(res.undo) - 1
-			if res.undo[last].restore() == nil {
+			if err := res.undo[last].restore(context.Background()); err != nil {
+				return fmt.Errorf("%w; restore failed: %v; previous version: %s", e, err, res.undo[last].Path)
+			} else {
 				res.undo = res.undo[:last]
 			}
 		}

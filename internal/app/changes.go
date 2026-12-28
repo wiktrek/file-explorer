@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,8 +20,11 @@ func sameFile(a, b string) bool {
 	return e == nil && d == nil && os.SameFile(f, g)
 }
 
-func (c change) restore() error {
-	if err := c.Check(); err != nil {
+func (c change) restore(ctx context.Context) error {
+	if err := c.CheckContext(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	var e error
@@ -30,7 +34,7 @@ func (c change) restore() error {
 	if c.Original == "" {
 		return deletePath(c.Path, false)
 	}
-	if e = moveFile(c.Path, c.Original, nil); e == nil && c.InfoPath != "" {
+	if e = moveFile(c.Path, c.Original, nil, ctx); e == nil && c.InfoPath != "" {
 		os.Remove(c.InfoPath)
 	}
 	return e
@@ -48,7 +52,7 @@ func (m *model) revert() tea.Cmd {
 		for i := len(batch) - 1; i >= 0; i-- {
 			err := op.ctx.Err()
 			if err == nil {
-				err = batch[i].restore()
+				err = batch[i].restore(op.ctx)
 			}
 			if err != nil {
 				return opDoneMsg{reverting: true, undo: batch[:i+1], failed: true, status: err.Error()}

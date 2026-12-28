@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/wiktrek/file-explorer/internal/filesystem"
 )
 
 // moveToTrash uses the system trash command (macOS 15+), which supports
@@ -28,5 +30,5 @@ func moveToTrash(path string, undo ...*change) error {
 		return err
 	}
 	dir := filepath.Join(home, ".Trash")
-	return os.Rename(path, filepath.Join(dir, freeName(dir, filepath.Base(path))))
+	return filesystem.RenameExclusive(path, filepath.Join(dir, freeName(dir, filepath.Base(path))))
 }

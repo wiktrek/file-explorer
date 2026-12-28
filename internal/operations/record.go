@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -17,11 +18,12 @@ func Capture(path, original string) Record {
 	digest, _ := filesystem.Snapshot(path)
 	return Record{Path: path, Original: original, Snapshot: digest}
 }
-func (r Record) Check() error {
+func (r Record) Check() error { return r.CheckContext(context.Background()) }
+func (r Record) CheckContext(ctx context.Context) error {
 	if r.Snapshot == "" {
 		return fmt.Errorf("incomplete undo snapshot: %s", r.Path)
 	}
-	now, e := filesystem.Snapshot(r.Path)
+	now, e := filesystem.SnapshotContext(ctx, r.Path)
 	if e != nil {
 		return e
 	}

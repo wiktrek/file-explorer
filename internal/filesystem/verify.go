@@ -24,10 +24,14 @@ func (r reader) Read(b []byte) (int, error) {
 }
 
 // Snapshot visits children before parents, matching the order in Copy.
-func Snapshot(root string) (string, error) {
+func Snapshot(root string) (string, error) { return SnapshotContext(context.Background(), root) }
+func SnapshotContext(ctx context.Context, root string) (string, error) {
 	h := sha256.New()
 	var visit func(string) error
 	visit = func(path string) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		st, e := os.Lstat(path)
 		if e != nil {
 			return e
@@ -70,7 +74,12 @@ func writeStamp(h hash.Hash, root, path string, st os.FileInfo) error {
 	return nil
 }
 
-func digest(ctx context.Context, root string) (string, error) {
+type verifiedEntry struct {
+	path string
+	info os.FileInfo
+}
+
+func digest(ctx context.Context, root string, manifest *[]verifiedEntry) (string, error) {
 	h := sha256.New()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -82,6 +91,9 @@ func digest(ctx context.Context, root string) (string, error) {
 		st, err := d.Info()
 		if err != nil {
 			return err
+		}
+		if manifest != nil {
+			*manifest = append(*manifest, verifiedEntry{path, st})
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
@@ -117,11 +129,14 @@ func digest(ctx context.Context, root string) (string, error) {
 	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 func Verify(ctx context.Context, src, dst string) error {
-	a, e := digest(ctx, dst)
+	return verify(ctx, src, dst, nil)
+}
+func verify(ctx context.Context, src, dst string, manifest *[]verifiedEntry) error {
+	a, e := digest(ctx, dst, nil)
 	if e != nil {
 		return e
 	}
-	b, e := digest(ctx, src)
+	b, e := digest(ctx, src, manifest)
 	if e != nil {
 		return e
 	}
