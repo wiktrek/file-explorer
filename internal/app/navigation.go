@@ -283,7 +283,7 @@ var moreKeys = []keybind{
 	{"J", "jump to directory · tab completes"},
 	{"F", "search contents with ripgrep"},
 	{"v / [ ]", "toggle / resize preview"},
-	{"i / I", "size and date columns / Git ignore"},
+	{"i", "size and date columns"}, {"I", "toggle Git ignore"},
 	{"!", "shell in selected folder"},
 	{"X", "cancel operation"},
 	{"u", "undo last operation"},
@@ -311,16 +311,6 @@ func (m model) panelRows() []string {
 			rows = append(rows, fmt.Sprintf("%-14s %s", key, b.description))
 		}
 		return rows
-	case "?":
-		for _, b := range append(slices.Clone(keybinds), moreKeys...) {
-			rows = append(rows, fmt.Sprintf("%-19s %s", b.keys, b.description))
-		}
-		for k, v := range m.config.Bindings {
-			rows = append(rows, k+" → "+v)
-		}
-		for k, v := range m.config.Commands {
-			rows = append(rows, k+" → "+strings.Join(v, " "))
-		}
 	case "b":
 		rows = m.bookmarks
 	case "a":
@@ -373,7 +363,10 @@ func (m model) expand(p string) string {
 }
 
 func (m model) panelView() string {
-	title := map[string]string{":": "Commands · enter runs selection", "?": "Search shortcuts", "b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
+	if m.panel == "?" {
+		return m.helpPanel()
+	}
+	title := map[string]string{":": "Commands · enter runs selection", "b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
 	lines := []string{titleStyle.Render(title) + "  esc close", m.input.View()}
 	rows := m.panelRows()
 	h := max(1, m.height-3)
@@ -404,6 +397,13 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.entries = nil
 		m.input.Blur()
 		return *m, nil
+	}
+	if panel == "?" {
+		switch key {
+		case "up", "down", "pgup", "pgdown", "tab", "shift+tab":
+			m.scrollHelp(key)
+			return *m, nil
+		}
 	}
 	if panel == "conflict" {
 		cmd := m.resolve(key)

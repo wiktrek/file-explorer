@@ -37,7 +37,7 @@ TFE watches both open panes for changes in their immediate directories and keeps
 | `:` | Fuzzy-search commands, including configured commands. Use arrows to select and Enter to run. |
 | `\|` / Ctrl+W | Toggle dual panes / switch focus. Use `y` or `m`, switch panes, then `p` to copy or move. |
 | z | Toggle Git diff preview against HEAD for the selected file or folder. Includes staged and unstaged changes together, excludes untracked files. |
-| ? | Filter shortcuts by typing. Scroll with arrows or Page Up and Page Down. Esc closes panels. |
+| ? | Search categories, keys or descriptions. Tab / Shift+Tab jump between matching categories. Arrows and Page Up / Page Down scroll. Esc closes help. |
 | Alt+Left / Alt+Right | Go back / forward |
 | B / b | Toggle a persistent bookmark / choose a bookmark |
 | t / w | Duplicate the current directory in a tab / close tab |
