@@ -26,6 +26,31 @@ var helpGroups = []helpGroup{
 	{"General", []string{"?", ":", "q", "ctrl+q"}},
 }
 
+// Expand grouped shortcuts into individual normal-mode actions. Context-only
+// shortcuts stay in help because they require an open editor, archive or dialog.
+var paletteActions = map[string][]keybind{
+	"↑ ↓ / j k":       {{"up", "move up"}, {"down", "move down"}, {"g", "first item"}, {"G", "last item"}, {"pgup", "page up"}, {"pgdown", "page down"}},
+	"alt+left/right":  {{"alt+left", "back in history"}, {"alt+right", "forward in history"}},
+	"B / b":           {{"B", "toggle bookmark"}, {"b", "jump to bookmark"}},
+	"t / w":           {{"t", "new tab"}, {"w", "close tab"}},
+	"tab / shift+tab": {{"tab", "next tab"}, {"shift+tab", "previous tab"}},
+	"v / [ ]":         {{"v", "toggle preview"}, {"[", "shrink list"}, {"]", "grow list"}},
+	"s/S":             {{"s", "sort"}, {"S", "reverse sort"}},
+	"space":           {{" ", "mark"}},
+	"f2/r":            {{"f2", "rename"}},
+	"ctrl+c/y":        {{"ctrl+c", "copy"}},
+	"ctrl+x/m":        {{"ctrl+x", "cut"}},
+	"ctrl+v/p":        {{"ctrl+v", "paste"}},
+	"ctrl+s":          nil, "ctrl+x": nil, "o / s / r": nil, ":": nil, "ctrl+q": nil,
+}
+
+func displayKey(k string) string {
+	if k == " " {
+		return "space"
+	}
+	return k
+}
+
 type helpLine struct {
 	category string
 	binding  keybind
@@ -40,26 +65,52 @@ func (m model) helpLines() []helpLine {
 	}
 	query := strings.TrimSpace(m.input.Value())
 	var lines []helpLine
+	exactCategory := slices.ContainsFunc(helpGroups, func(g helpGroup) bool { return strings.EqualFold(g.title, query) })
 	add := func(title string, b keybind) {
-		if fuzzy(title, query) || fuzzy(b.keys+" "+b.description, query) {
+		if exactCategory && !strings.EqualFold(title, query) {
+			return
+		}
+		if fuzzy(title, query) || fuzzy(displayKey(b.keys)+" "+b.description, query) {
 			lines = append(lines, helpLine{title, b})
 		}
 	}
 	for _, group := range helpGroups {
 		for _, key := range group.keys {
-			add(group.title, lookup[key])
+			if m.panel != ":" {
+				add(group.title, lookup[key])
+				continue
+			}
+			actions, ok := paletteActions[key]
+			if !ok {
+				actions = []keybind{lookup[key]}
+			}
+			for _, action := range actions {
+				if len(m.config.Commands[action.keys]) == 0 {
+					add(group.title, action)
+				}
+			}
 		}
 	}
 	var custom []keybind
 	for k, v := range m.config.Bindings {
+		if m.panel == ":" {
+			continue
+		}
 		custom = append(custom, keybind{k, "→ " + v})
 	}
 	for k, v := range m.config.Commands {
+		if len(v) == 0 {
+			continue
+		}
 		custom = append(custom, keybind{k, strings.Join(v, " ")})
 	}
 	slices.SortFunc(custom, func(a, b keybind) int { return strings.Compare(a.keys, b.keys) })
 	for _, b := range custom {
-		add("Custom shortcuts", b)
+		if m.panel == ":" {
+			add("Custom commands", b)
+		} else {
+			add("Custom shortcuts", b)
+		}
 	}
 	return lines
 }
@@ -99,6 +150,9 @@ func (m *model) scrollHelp(key string) {
 func (m model) helpPanel() string {
 	rows := m.helpLines()
 	title := titleStyle.Render("Shortcuts") + "  " + dimStyle.Render("Tab / Shift+Tab categories · Esc close")
+	if m.panel == ":" {
+		title = titleStyle.Render("Commands") + "  " + dimStyle.Render("Enter run · Tab / Shift+Tab categories · Esc close")
+	}
 	input := m.input
 	input.Placeholder = "Search categories, keys or commands"
 	out := []string{ansi.Truncate(title, m.width, "…"), ansi.Truncate(input.View(), m.width, "…")}
@@ -106,7 +160,23 @@ func (m model) helpPanel() string {
 		out = append(out, dimStyle.Render("No matches"))
 	}
 	previous := ""
-	for _, row := range rows[min(m.scroll, len(rows)):] {
+	start := min(m.scroll, len(rows))
+	if m.panel == ":" && start < len(rows) {
+		// Include the selected command and its heading when scrolling.
+		used := 2
+		for start > 0 {
+			cost := 1
+			if rows[start-1].category != rows[start].category {
+				cost++
+			}
+			if used+cost > m.height-2 {
+				break
+			}
+			used += cost
+			start--
+		}
+	}
+	for i, row := range rows[start:] {
 		if row.category != previous {
 			if len(out)+2 > m.height {
 				break
@@ -118,8 +188,12 @@ func (m model) helpPanel() string {
 			break
 		}
 		b := row.binding
-		line := fmt.Sprintf("  %-16s %s", sanitizeLine(b.keys), sanitizeLine(b.description))
-		out = append(out, ansi.Truncate(line, m.width, "…"))
+		line := fmt.Sprintf("  %-16s %s", sanitizeLine(displayKey(b.keys)), sanitizeLine(b.description))
+		line = ansi.Truncate(line, m.width, "…")
+		if m.panel == ":" && start+i == m.scroll {
+			line = cursorStyle.Render("›" + strings.TrimPrefix(line, " "))
+		}
+		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
 }

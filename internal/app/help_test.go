@@ -37,3 +37,25 @@ func TestHelpCategories(t *testing.T) {
 		t.Fatal(m.View())
 	}
 }
+
+func TestCommandCategories(t *testing.T) {
+	m := testModel(t, t.TempDir())
+	m.height = 8
+	m.config.Commands = map[string][]string{"f8": {"custom-tool"}}
+	m = send(t, m, ":", "shift+tab")
+	if !strings.Contains(m.View(), "Custom commands") || !strings.Contains(m.View(), "› f8") {
+		t.Fatal(m.View())
+	}
+	m = send(t, m, "tab", "tab", "tab")
+	if !strings.Contains(m.View(), "Tabs and panes") || !strings.Contains(m.View(), "› t ") {
+		t.Fatal(m.View())
+	}
+	m = send(t, m, "enter")
+	if len(m.tabs) != 1 {
+		t.Fatal("wrong action")
+	}
+	m = send(t, m, ":", "git", "down", "enter")
+	if !m.config.Ignore {
+		t.Fatal("filtered action mismatch")
+	}
+}

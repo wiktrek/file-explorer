@@ -302,15 +302,6 @@ func (m model) panelRows() []string {
 	var rows []string
 	q := m.input.Value()
 	switch m.panel {
-	case ":":
-		for _, b := range m.actions() {
-			key := b.keys
-			if key == " " {
-				key = "space"
-			}
-			rows = append(rows, fmt.Sprintf("%-14s %s", key, b.description))
-		}
-		return rows
 	case "b":
 		rows = m.bookmarks
 	case "a":
@@ -363,10 +354,10 @@ func (m model) expand(p string) string {
 }
 
 func (m model) panelView() string {
-	if m.panel == "?" {
+	if m.panel == "?" || m.panel == ":" {
 		return m.helpPanel()
 	}
-	title := map[string]string{":": "Commands · enter runs selection", "b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
+	title := map[string]string{"b": "Bookmarks", "J": "Directory · tab completes", "P": "Permissions (octal)", "a": "Archive · enter extracts all · ctrl+x extracts selection", "R": "Rename · find=>replacement or {n}-{name}", "conflict": "Destination exists"}[m.panel]
 	lines := []string{titleStyle.Render(title) + "  esc close", m.input.View()}
 	rows := m.panelRows()
 	h := max(1, m.height-3)
@@ -398,7 +389,18 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Blur()
 		return *m, nil
 	}
-	if panel == "?" {
+	if panel == ":" && key == "enter" {
+		rows := m.helpLines()
+		if m.scroll >= len(rows) {
+			return *m, nil
+		}
+		action := rows[m.scroll].binding
+		m.panel = ""
+		m.input.Blur()
+		m.input.SetValue("")
+		return m.runAction(action.keys)
+	}
+	if panel == "?" || panel == ":" {
 		switch key {
 		case "up", "down", "pgup", "pgdown", "tab", "shift+tab":
 			m.scrollHelp(key)
@@ -435,12 +437,6 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.input.Blur()
 		var cmd tea.Cmd
 		switch panel {
-		case ":":
-			if choice != "" {
-				action := m.actions()[m.scroll]
-				m.input.SetValue("")
-				return m.runAction(action.keys)
-			}
 		case "b":
 			if choice != "" {
 				m.loadDir(choice)
@@ -477,46 +473,4 @@ func (m *model) panelKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return *m, cmd
 	}
 	return *m, nil
-}
-
-// Keep palette entries tied to the same actions used by normal-mode keys.
-func (m model) actions() []keybind {
-	actions := []keybind{
-		{"|", "toggle dual panes"}, {"ctrl+w", "switch pane"}, {"z", "toggle Git diff preview"},
-		{"t", "new tab"}, {"w", "close tab"}, {"tab", "next tab"}, {"shift+tab", "previous tab"},
-		{"alt+left", "back in history"}, {"alt+right", "forward in history"},
-		{"B", "toggle bookmark"}, {"b", "jump to bookmark"}, {"v", "toggle preview"},
-		{"[", "shrink list"}, {"]", "grow list"}, {"i", "toggle size and date columns"}, {"I", "toggle Git ignore"},
-		{"S", "reverse sort"}, {"g", "first item"}, {"G", "last item"}, {"up", "move up"}, {"down", "move down"}, {"pgup", "page up"}, {"pgdown", "page down"},
-	}
-	for _, b := range keybinds {
-		switch b.keys {
-		case "space":
-			b.keys = " "
-		case "s/S":
-			b.keys = "s"
-			b.description = "sort"
-		case "f2/r", "ctrl+c/y", "ctrl+x/m", "ctrl+v/p":
-			b.keys, _, _ = strings.Cut(b.keys, "/")
-		}
-		actions = append(actions, b)
-	}
-	for _, b := range moreKeys {
-		switch b.keys {
-		case "T", "ctrl+a", "J", "F", "!", "X", "u", "R", "P", "a", "V", "?":
-			actions = append(actions, b)
-		}
-	}
-	var custom []string
-	for k, args := range m.config.Commands {
-		if len(args) > 0 {
-			custom = append(custom, k)
-		}
-	}
-	slices.Sort(custom)
-	actions = slices.DeleteFunc(actions, func(b keybind) bool { return len(m.config.Commands[b.keys]) > 0 })
-	for _, k := range custom {
-		actions = append(actions, keybind{k, strings.Join(m.config.Commands[k], " ")})
-	}
-	return slices.DeleteFunc(actions, func(b keybind) bool { return !fuzzy(b.description+" "+b.keys, m.input.Value()) })
 }
