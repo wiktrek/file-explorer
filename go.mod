@@ -13,6 +13,7 @@ require (
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gofrs/flock v0.12.1
 	github.com/muesli/termenv v0.16.0
+	golang.org/x/mod v0.29.0
 	golang.org/x/sys v0.38.0
 )
 

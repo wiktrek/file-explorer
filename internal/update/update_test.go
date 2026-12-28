@@ -38,6 +38,15 @@ func TestUpdateFromGit(t *testing.T) {
 	head := git("rev-parse", "HEAD")
 	exe := filepath.Join(t.TempDir(), "tfe.exe")
 	write(exe, "old")
+	if err := install(repo, exe, "", false, true, false); err != nil {
+		t.Fatal(err)
+	}
+	git("tag", "v1.9.0")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-a", "v1.10.0", "-m", "release")
+	write(source, "invalid program")
+	commit()
+	git("tag", "v2.0.0-rc.1")
+	git("tag", "nightly")
 	for _, test := range []struct {
 		rev   string
 		check bool
@@ -55,7 +64,7 @@ func TestUpdateFromGit(t *testing.T) {
 	verify := func() {
 		t.Helper()
 		out, err := exec.Command(exe).Output()
-		if err != nil || string(out) != head[:12] {
+		if err != nil || string(out) != "v1.10.0" {
 			t.Fatal(string(out), err)
 		}
 	}
@@ -73,8 +82,10 @@ func TestUpdateFromGit(t *testing.T) {
 	if err := install(repo, exe, "local", false, false, true); err == nil {
 		t.Fatal("dirty build replaced")
 	}
-	write(source, "invalid program")
-	commit()
+	if err := run(repo, exe, head, false); err != nil {
+		t.Fatal(err)
+	}
+	git("tag", "1.11.0")
 	if err := run(repo, exe, head, false); err == nil {
 		t.Fatal("broken build installed")
 	}

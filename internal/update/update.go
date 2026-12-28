@@ -1,4 +1,4 @@
-// Package update builds TFE from the project's main branch outside the user's checkout.
+// Package update builds TFE from stable Git tags outside the user's checkout.
 package update
 
 import (
@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 const repository = "https://github.com/wiktrek/file-explorer.git"
@@ -74,26 +76,51 @@ func command(dir, name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// Annotated tags advertise both a tag object and a peeled commit (^{}).
+// Compare complete stable versions numerically, preferring v-prefixed ties.
+func latestTag(refs string) (string, string) {
+	commits := map[string]string{}
+	var best, version string
+	for line := range strings.SplitSeq(refs, "\n") {
+		hash, ref, ok := strings.Cut(line, "\t")
+		if !ok || !strings.HasPrefix(ref, "refs/tags/") {
+			continue
+		}
+		name, peeled := strings.CutSuffix(strings.TrimPrefix(ref, "refs/tags/"), "^{}")
+		v := "v" + strings.TrimPrefix(name, "v")
+		if !semver.IsValid(v) || semver.Canonical(v) != v || semver.Prerelease(v) != "" {
+			continue
+		}
+		if peeled || commits[name] == "" {
+			commits[name] = hash
+		}
+		if cmp := semver.Compare(v, version); cmp > 0 || cmp == 0 && name == v {
+			best, version = name, v
+		}
+	}
+	return best, commits[best]
+}
+
 func run(repo, exe, current string, check bool) error {
 	return install(repo, exe, current, check, false, false)
 }
 func install(repo, exe, current string, check, force, dirty bool) error {
-	fmt.Println("Checking main at", repo)
-	ref, err := command(os.TempDir(), "git", "ls-remote", "--exit-code", repo, "refs/heads/main")
+	fmt.Println("Checking stable tags at", repo)
+	refs, err := command(os.TempDir(), "git", "ls-remote", "--tags", repo)
 	if err != nil {
 		return err
 	}
-	revision, _, ok := strings.Cut(ref, "\t")
-	if !ok || len(revision) < 12 {
-		return fmt.Errorf("invalid Git revision")
+	tag, revision := latestTag(refs)
+	if tag == "" {
+		fmt.Println("No stable version tags found. Installation unchanged.")
+		return nil
 	}
-	short := revision[:12]
 	if revision == current && !force {
-		fmt.Printf("Already up to date with main (%s).\n", short)
+		fmt.Printf("Already up to date (%s).\n", tag)
 		return nil
 	}
 	if check {
-		fmt.Printf("Latest main is %s. Run tfe update to install it.\n", short)
+		fmt.Printf("Latest stable tag is %s. Run tfe update to install it.\n", tag)
 		return nil
 	}
 	if dirty && !force {
@@ -104,7 +131,7 @@ func install(repo, exe, current string, check, force, dirty bool) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if _, err = command(tmp, "git", "clone", "--quiet", "--branch", "main", "--single-branch", repo, "source"); err != nil {
+	if _, err = command(tmp, "git", "clone", "--quiet", "--branch", tag, "--single-branch", repo, "source"); err != nil {
 		return err
 	}
 	src := filepath.Join(tmp, "source")
@@ -113,12 +140,12 @@ func install(repo, exe, current string, check, force, dirty bool) error {
 		return err
 	}
 	if head != revision {
-		return fmt.Errorf("main changed during update, retry tfe update")
+		return fmt.Errorf("release tag changed during update, retry tfe update")
 	}
 	if current != "" && current != head {
 		if _, e := command(src, "git", "merge-base", "--is-ancestor", current, head); e != nil {
 			if !force {
-				return fmt.Errorf("installed revision is ahead of main or unrelated. Use tfe update --force to replace it")
+				return fmt.Errorf("installed revision is ahead of the latest tag or unrelated. Use tfe update --force to replace it")
 			}
 			fmt.Fprintln(os.Stderr, "Warning: replacing a newer or unrelated build")
 		}
@@ -129,14 +156,14 @@ func install(repo, exe, current string, check, force, dirty bool) error {
 	}
 	defer os.RemoveAll(stage)
 	candidate := filepath.Join(stage, filepath.Base(exe))
-	fmt.Println("Building TFE", short)
-	if _, err = command(src, "go", "build", "-trimpath", "-buildvcs=true", "-ldflags", "-X main.version="+short, "-o", candidate, "."); err != nil {
+	fmt.Println("Building TFE", tag)
+	if _, err = command(src, "go", "build", "-trimpath", "-buildvcs=true", "-ldflags", "-X main.version="+tag, "-o", candidate, "."); err != nil {
 		return err
 	}
 	if err = replace(exe, candidate, stage); err != nil {
 		return err
 	}
-	fmt.Printf("Updated %s to %s. Run tfe rollback to undo.\n", exe, short)
+	fmt.Printf("Updated %s to %s. Run tfe rollback to undo.\n", exe, tag)
 	return nil
 }
 

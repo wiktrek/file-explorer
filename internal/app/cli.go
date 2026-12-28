@@ -20,7 +20,7 @@ Usage: tfe [options] [directory]
 Commands:
   open [directory]   Browse a folder
   restore            Resume the last session
-  update [--check | --force]  Check, install or force a rebuild from main
+  update [--check | --force]  Check or install the latest stable tag
   rollback           Restore the previous executable
   doctor             Check settings, permissions and dependencies
   config             Open user configuration in your editor
@@ -34,7 +34,7 @@ Options:
   --help, -h         Show help
   --version          Print the installed version
   --restore          Resume the last session
-  --update           Install the latest GitHub main
+  --update           Install the latest stable GitHub tag
   --cwd-file FILE    Write the final directory on exit
 
 Use tfe ./update to browse a folder named update. Press ? in TFE for shortcuts.`
@@ -184,7 +184,7 @@ func Run(version string) {
 
 func updateHelp() {
 	fmt.Println(`Usage: tfe update [--check | --force]
-Fetch main from github.com/wiktrek/file-explorer and rebuild this executable.
+Fetch the highest stable version tag (v1.2.3 or 1.2.3) from github.com/wiktrek/file-explorer and rebuild this executable.
 Requires Git and Go. Use --check to compare revisions without installing.
-Use --force to replace a local build or reinstall the current revision.`)
+Use --force to replace a local build or rebuild the latest stable tag.`)
 }

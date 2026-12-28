@@ -4,7 +4,7 @@ Browse directories in tabs, search names or file contents, preview files, and ed
 
 ## Install
 
-Install Go 1.24.2 or newer and run the installer from the repository. Both installers build TFE for your user account. After installation, run `tfe update` from any directory to install the latest code from GitHub.
+Install Go 1.24.2 or newer and run the installer from the repository. Both installers build TFE for your user account. After installation, run `tfe update` from any directory to install the latest stable tag from GitHub.
 
 **Linux and macOS**
 
@@ -49,7 +49,7 @@ tfe --version
 tfe --cwd-file FILE [directory]
 ```
 
-Run `tfe update --check` to compare the installed Git revision with [main](https://github.com/wiktrek/file-explorer/tree/main). When the revisions differ, `tfe update` clones main into a temporary directory, builds it with Go and replaces the running executable for the next launch. Git, Go and write access to the install directory are required. The updater leaves your working tree and settings alone. A matching revision skips the build, including for local builds with uncommitted changes. Rerun the installer to install local edits.
+Run `tfe update --check` to compare the installed Git revision with the highest stable [GitHub tag](https://github.com/wiktrek/file-explorer/tags). Both lightweight and annotated tags such as `v1.10.0` or `1.10.0` work. Versions sort numerically. Untagged commits, prereleases and non-version tags are ignored. Without a stable tag, even `--force` leaves the installation unchanged. When the revisions differ, `tfe update` clones the selected tag into a temporary directory, builds it with Go and replaces the running executable for the next launch. Git, Go and write access to the install directory are required. The updater leaves your working tree and settings alone. A matching revision skips the build, including for local builds with uncommitted changes. Rerun the installer to install local edits.
 
 TFE warns about locally modified builds and requires `tfe update --force` to replace them or switch from a newer or unrelated revision. Force also rebuilds a matching revision. Git commands time out after 45 seconds and builds after five minutes. Each successful update keeps the prior executable beside TFE with a `.previous` suffix. Run `tfe rollback` to swap the two builds.
 
