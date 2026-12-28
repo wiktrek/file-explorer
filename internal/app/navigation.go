@@ -377,7 +377,11 @@ func (m model) panelView() string {
 	h := max(1, m.height-3)
 	start := max(0, m.scroll-h+1)
 	for i := start; i < min(start+h, len(rows)); i++ {
-		row := ansi.Truncate(sanitizeLine(rows[i]), m.width, "…")
+		row := sanitizeLine(rows[i])
+		if m.panel == "Z" {
+			row = fmt.Sprintf("%4d×  %s", m.visits[rows[i]], row)
+		}
+		row = ansi.Truncate(row, m.width, "…")
 		if i == m.scroll {
 			row = cursorStyle.Render(row)
 		}

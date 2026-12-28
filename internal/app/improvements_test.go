@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -184,5 +186,36 @@ func TestBlockedUndoCanBeSkipped(t *testing.T) {
 	m = send(t, m, "U", "esc", "U", "y", "u")
 	if len(m.undo) != 0 || pathExists(filepath.Join(dir, "a")) || !pathExists(filepath.Join(dir, "b")) {
 		t.Fatal(m.status)
+	}
+}
+
+func TestFrequentFoldersRankByOpenCount(t *testing.T) {
+	root := t.TempDir()
+	a, b, c := filepath.Join(root, "alpha"), filepath.Join(root, "beta"), filepath.Join(root, "charlie")
+	for _, dir := range []string{a, b, c} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := testModel(t, root)
+	for _, dir := range []string{c, b, a, c, b, root, b, root} {
+		m.loadDir(dir)
+	}
+	m.refresh("")
+	m = send(t, m, "Z")
+	if got := m.panelRows(); !slices.Equal(got, []string{b, c, a}) {
+		t.Fatal(got)
+	}
+	if !strings.Contains(m.panelView(), "3×  ") {
+		t.Fatal(m.panelView())
+	}
+	m = send(t, m, "enter")
+	if m.currentDir != b || m.visits[b] != 4 {
+		t.Fatal(m.currentDir, m.visits)
+	}
+	m.loadDir(a)
+	m.loadDir(root)
+	if got := m.frequent(); !slices.Equal(got, []string{b, a, c}) {
+		t.Fatal(got)
 	}
 }

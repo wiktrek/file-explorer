@@ -123,6 +123,10 @@ func Run(version string) {
 		fmt.Fprintln(os.Stderr, m.status)
 		os.Exit(1)
 	}
+	if *restore && len(args) == 0 {
+		m.restoreSession(sessionPath())
+	}
+	// Count only the folder displayed after startup or session restoration.
 	m.visits = map[string]int{}
 	history := historyPath()
 	if history != "" {
@@ -132,9 +136,6 @@ func Run(version string) {
 		}
 	}
 	m.visits[m.currentDir]++
-	if *restore && len(args) == 0 {
-		m.restoreSession(sessionPath())
-	}
 	if w, e := fsnotify.NewWatcher(); e == nil {
 		defer w.Close()
 		m.watcher = w

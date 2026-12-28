@@ -67,7 +67,7 @@ TFE watches both open panes for changes in their immediate directories and keeps
 | B / b | Toggle a persistent bookmark / choose a bookmark |
 | t / w | Duplicate the current directory in a tab / close tab |
 | Tab / Shift+Tab | Next / previous tab. Each tab remembers its directory, cursor and navigation history. |
-| Z | Search frequent directories by name or path. Enter opens the selection. |
+| Z | Search folders by path, most opened first. Each row shows the open count. Ties sort by path. Enter opens the selection. |
 | J | Jump to an absolute, relative or ~/ path. Use arrows and Tab to complete directories. |
 | F | Search file contents with ripgrep (`rg`), using smart-case regexes |
 | v / [ / ] | Toggle preview / shrink or grow the file list |
