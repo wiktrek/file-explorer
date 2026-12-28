@@ -2,4 +2,4 @@
 
 package platform
 
-func Available(string) string { return "" }
+func FreeBytes(string) int64 { return -1 }

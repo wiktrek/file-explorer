@@ -4,14 +4,12 @@ package platform
 
 import (
 	"golang.org/x/sys/unix"
-
-	"github.com/wiktrek/file-explorer/internal/display"
 )
 
-func Available(dir string) string {
+func FreeBytes(dir string) int64 {
 	var st unix.Statfs_t
 	if unix.Statfs(dir, &st) != nil {
-		return ""
+		return -1
 	}
-	return display.Size(int64(st.Bavail) * int64(st.Bsize))
+	return int64(st.Bavail) * int64(st.Bsize)
 }
