@@ -4,16 +4,29 @@ Browse directories in tabs, search names or file contents, preview files, and ed
 
 ## Install
 
-With Go 1.24.2 or newer and Make, run the following from the repository.
+Install Go 1.24.2 or newer and run the installer from the repository. Both installers build TFE for your user account. Run the same command again to update it.
+
+**Linux and macOS**
 
 ```sh
-make install
-tfe ~/Downloads
+./install.sh
 ```
 
-The default destination is `~/.local/bin/tfe`. Add that directory to your PATH if needed, or set `make install PREFIX=/your/prefix`. To build without Make, use `go build -o tfe .` (Windows uses `go build -o tfe.exe .`). Running `go install .` installs the binary as `file-explorer` in your Go bin directory.
+This installs `~/.local/bin/tfe`. If the directory is missing from PATH, the script updates your Bash, Zsh or Fish configuration, falling back to `~/.profile` for other shells. Follow the printed instructions for your current terminal.
 
-Run `make uninstall` from the repository to remove the installed binary. If you used a custom prefix, use the same one with `make uninstall PREFIX=/your/prefix`. Your settings and bookmarks are preserved.
+**Windows PowerShell**
+
+```powershell
+.\install.ps1
+```
+
+This installs `tfe.exe` in `%LOCALAPPDATA%\Programs\TFE` and adds that directory to your user PATH and current PowerShell session.
+
+Run `tfe` from any directory or pass a folder with `tfe ~/Downloads`.
+
+On Linux and macOS, `make install PREFIX=/your/prefix` is also available for custom destinations. The default prefix is `~/.local`.
+
+On Linux and macOS, run `make uninstall` from the repository to remove the installed binary. If you used a custom prefix, use the same one with `make uninstall PREFIX=/your/prefix`. Your settings and bookmarks are preserved.
 
 ```text
 tfe [options] [directory]
