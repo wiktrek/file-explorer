@@ -124,12 +124,16 @@ func (m *model) themeKey(key string) {
 		}
 		m.panel = ""
 		applyTheme(m.config.Theme)
+		if key != "enter" {
+			m.clearPreviews()
+		}
 		m.fixOffset()
 		return
 	default:
 		return
 	}
 	applyTheme(themeNames[m.scroll])
+	m.clearPreviews()
 }
 
 func saveTheme(name string) error {

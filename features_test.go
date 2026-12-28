@@ -216,7 +216,7 @@ func TestImageAndMarkdown(t *testing.T) {
 	if lines := thumbnail(p, 10, 5); len(lines) != 5 {
 		t.Fatal(lines)
 	}
-	if lines := markdown("# Heading", 40); !strings.Contains(strings.Join(lines, ""), "Heading") {
+	if lines := currentPalette().markdown("# Heading", 40); !strings.Contains(strings.Join(lines, ""), "Heading") {
 		t.Fatal(lines)
 	}
 }

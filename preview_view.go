@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -34,7 +34,7 @@ type previewMsg struct {
 	p   *preview
 }
 
-func loadPreview(path string, opts listOptions, dims ...int) *preview {
+func (palette previewPalette) loadPreview(path string, opts listOptions, dims ...int) *preview {
 	p := &preview{path: path}
 	p.info, p.err = os.Lstat(path)
 	if p.err != nil {
@@ -50,9 +50,9 @@ func loadPreview(path string, opts listOptions, dims ...int) *preview {
 		p.text, p.isText, _, p.err = readText(path, maxPreviewBytes)
 		if p.err == nil && p.isText {
 			if len(dims) == 2 && strings.EqualFold(filepath.Ext(path), ".md") {
-				p.highlighted = markdown(p.text, dims[0])
+				p.highlighted = palette.markdown(p.text, dims[0])
 			} else {
-				p.highlighted, _ = highlight(path, p.text)
+				p.highlighted, _ = palette.highlight(path, p.text)
 			}
 		} else if p.err == nil && len(dims) == 2 {
 			p.highlighted = thumbnail(path, dims[0], dims[1])
@@ -81,12 +81,13 @@ func (m *model) previewCmd() tea.Cmd {
 	_, w := m.paneWidths()
 	h := m.paneHeight()
 	gen, opts := m.previewGen, m.listOptions()
+	palette := currentPalette()
 	diff := m.diff
 	return func() tea.Msg {
 		if diff {
 			return previewMsg{gen: gen, p: diffPreview(path)}
 		}
-		return previewMsg{gen: gen, p: loadPreview(path, opts, max(1, w-4), max(1, h-6))}
+		return previewMsg{gen: gen, p: palette.loadPreview(path, opts, max(1, w-4), max(1, h-6))}
 	}
 }
 
@@ -116,7 +117,7 @@ func previewView(m model, width, height int) string {
 		return ""
 	}
 	path := filepath.Join(m.currentDir, file.path)
-	lines := []string{lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(filepath.Base(file.path), width, "…"))}
+	lines := []string{labelStyle.Render(ansi.Truncate(filepath.Base(file.path), width, "…"))}
 	p := m.previews[path]
 	if p == nil {
 		lines = append(lines, dimStyle.Render("loading…"))

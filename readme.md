@@ -83,7 +83,7 @@ saving goes through a temporary file, and it warns you if the file changed on di
 Copy, cut and delete work on the marked files, or the one under the cursor when nothing is marked.
 Name searches match letters in order, so `dvw` finds `default_view.go`. Recursive results are limited to 500. The status line shows item count, selected file sizes (excluding directory contents) and available disk space. Git status indicators use Git's short codes.
 
-Markdown and syntax-highlighted text render in the preview pane. PNG, GIF and JPEG files up to 16 megapixels get true-color block thumbnails. Dual panes replace the preview. Press `v` or `z` to return to a preview. Below 60 columns only the focused list is visible.
+The theme picker updates code, Markdown, folder and Git diff previews live. Image thumbnails retain their original colors. PNG, GIF and JPEG files up to 16 megapixels get true-color block thumbnails. Dual panes replace the preview. Press `v` or `z` to return to a preview. Below 60 columns only the focused list is visible.
 
 ## File operations
 

@@ -14,14 +14,51 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/glamour"
+	"github.com/charmbracelet/glamour/ansi"
+	"github.com/charmbracelet/glamour/styles"
+	"github.com/charmbracelet/lipgloss"
 )
 
-func markdown(text string, width int) []string {
+func markdownColor(style lipgloss.Style) *string {
+	switch c := style.GetForeground().(type) {
+	case lipgloss.AdaptiveColor:
+		if lipgloss.HasDarkBackground() {
+			return &c.Dark
+		}
+		return &c.Light
+	case lipgloss.Color:
+		value := string(c)
+		return &value
+	}
+	return nil
+}
+
+func (p previewPalette) markdownStyle() ansi.StyleConfig {
+	s := styles.ASCIIStyleConfig
+	bold := true
+	margin := uint(0)
+	s.Document.Margin = &margin
+	s.Heading.Bold = &bold
+	s.Heading.Color = markdownColor(p.accent)
+	s.Strong = ansi.StylePrimitive{Bold: &bold}
+	s.Emph = ansi.StylePrimitive{Italic: &bold}
+	s.Link.Color = s.Heading.Color
+	s.Link.Underline = &bold
+	s.LinkText.Color = s.Heading.Color
+	s.BlockQuote.Color = markdownColor(p.muted)
+	s.HorizontalRule.Color = s.BlockQuote.Color
+	s.Code.Color = markdownColor(p.warn)
+	s.CodeBlock.Color = markdownColor(p.good)
+	s.Item.Color = s.Heading.Color
+	return s
+}
+
+func (p previewPalette) markdown(text string, width int) []string {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
 		lines[i] = sanitizeLine(line)
 	}
-	r, e := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"), glamour.WithWordWrap(max(10, width)))
+	r, e := glamour.NewTermRenderer(glamour.WithStyles(p.markdownStyle()), glamour.WithColorProfile(lipgloss.ColorProfile()), glamour.WithWordWrap(max(10, width)))
 	if e != nil {
 		return nil
 	}

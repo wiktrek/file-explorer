@@ -13,57 +13,47 @@ import (
 // never shows more than a screenful anyway
 const maxHighlightLines = 500
 
-// token styles use the 16 ANSI colors so they follow the terminal's theme,
-// like the rest of the UI
-var (
-	hlComment  = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Italic(true)
-	hlKeyword  = lipgloss.NewStyle().Foreground(lipgloss.Color("5"))
-	hlType     = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
-	hlString   = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	hlNumber   = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	hlFunction = lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
-	hlBuiltin  = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	hlTag      = lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
-	hlAttr     = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	hlInserted = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	hlDeleted  = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
-	hlHeading  = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Bold(true)
-	hlStrong   = lipgloss.NewStyle().Bold(true)
-	hlEmph     = lipgloss.NewStyle().Italic(true)
-)
+// Copy styles on the UI goroutine so pending previews keep their original palette.
+type previewPalette struct {
+	accent, muted, good, warn, bad lipgloss.Style
+}
 
-func tokenStyle(t chroma.TokenType) (lipgloss.Style, bool) {
+func currentPalette() previewPalette {
+	return previewPalette{labelStyle.Bold(false), dimStyle, infoStyle, clipCutStyle, errorStyle}
+}
+
+func (p previewPalette) tokenStyle(t chroma.TokenType) (lipgloss.Style, bool) {
 	switch {
 	case t.InCategory(chroma.Comment):
-		return hlComment, true
+		return p.muted.Italic(true), true
 	case t.InSubCategory(chroma.LiteralString):
-		return hlString, true
+		return p.good, true
 	case t.InSubCategory(chroma.LiteralNumber), t == chroma.KeywordConstant:
-		return hlNumber, true
+		return p.warn, true
 	case t == chroma.KeywordType:
-		return hlType, true
+		return p.accent, true
 	case t.InCategory(chroma.Keyword), t == chroma.OperatorWord:
-		return hlKeyword, true
+		return p.accent.Bold(true), true
 	case t == chroma.NameFunction, t == chroma.NameFunctionMagic:
-		return hlFunction, true
+		return p.accent, true
 	case t == chroma.NameClass, t == chroma.NameNamespace:
-		return hlType, true
+		return p.accent, true
 	case t == chroma.NameBuiltin, t == chroma.NameBuiltinPseudo, t == chroma.NameDecorator:
-		return hlBuiltin, true
+		return p.warn, true
 	case t == chroma.NameTag:
-		return hlTag, true
+		return p.accent, true
 	case t == chroma.NameAttribute:
-		return hlAttr, true
+		return p.warn, true
 	case t == chroma.GenericInserted:
-		return hlInserted, true
+		return p.good, true
 	case t == chroma.GenericDeleted:
-		return hlDeleted, true
+		return p.bad, true
 	case t == chroma.GenericHeading, t == chroma.GenericSubheading:
-		return hlHeading, true
+		return p.accent.Bold(true), true
 	case t == chroma.GenericStrong:
-		return hlStrong, true
+		return lipgloss.NewStyle().Bold(true), true
 	case t == chroma.GenericEmph:
-		return hlEmph, true
+		return lipgloss.NewStyle().Italic(true), true
 	}
 	return lipgloss.Style{}, false
 }
@@ -82,7 +72,7 @@ func lexerFor(path, text string) chroma.Lexer {
 
 // highlight returns the first lines of text, sanitized and colored for the
 // terminal. ok is false when there's no lexer for the file
-func highlight(path, text string) (lines []string, ok bool) {
+func (p previewPalette) highlight(path, text string) (lines []string, ok bool) {
 	lexer := lexerFor(path, text)
 	if lexer == nil {
 		return nil, false
@@ -106,7 +96,7 @@ func highlight(path, text string) (lines []string, ok bool) {
 			if piece == "" {
 				continue
 			}
-			if style, ok := tokenStyle(tok.Type); ok {
+			if style, ok := p.tokenStyle(tok.Type); ok {
 				piece = style.Render(piece)
 			}
 			line.WriteString(piece)

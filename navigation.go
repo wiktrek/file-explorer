@@ -143,6 +143,7 @@ func (m *model) extraKey(k, path string) (tea.Cmd, bool) {
 		m.panel = "T"
 		m.scroll = max(0, slices.Index(themeNames, m.config.Theme))
 		applyTheme(themeNames[m.scroll])
+		m.clearPreviews()
 		m.fixOffset()
 	case "|":
 		if m.other == nil {
